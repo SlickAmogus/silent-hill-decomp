@@ -57,6 +57,13 @@ bool Chara_ModelLoadedCheck(e_CharaId charaId) // 0x80040B74
 // ========================================
 
 #define D_800BFBF0_STRIDE (sizeof(DR_TPAGE) * 2 + sizeof(POLY_G4) * 16 * 3 + sizeof(POLY_G3) * 16 + sizeof(POLY_F4) * 16)
+
+#ifdef SH_PC_PORT
+/* World-draw census, reset by the [IPD-DRAW] probe each time it logs. Shared
+ * with func_80057090 in bodyprog_80055028.c, which owns the submit counters. */
+int g_IpdDbgBufs = 0, g_IpdDbgBranch = 0;
+int g_IpdDbgSubmit = 0, g_IpdDbgNoField0 = 0;
+#endif
 PACKET D_800BFBF0[2][D_800BFBF0_STRIDE];
 
 #ifdef SH_PC_PORT
@@ -2754,12 +2761,29 @@ void Ipd_ChunkCheckDraw(GsOT* ot, s32 arg1) // 0x80043A24
         {
             playerCellDrawn = (cellMatchChunks != 0);
         }
-        if ((cellMatchChunks == 0 || !playerCellDrawn) && (SDL_GetTicks() - s_lastDrawLogMs) > 1000)
+        /* Logged EVERY second, not only when the world is void. Gated on the
+         * failure it made "no line" ambiguous: silence could equally mean the
+         * chunks resolved or that this function stopped being reached, and on
+         * PS3 those two were indistinguishable for a whole debugging round. */
+        if ((SDL_GetTicks() - s_lastDrawLogMs) > 1000)
         {
             s_lastDrawLogMs = SDL_GetTicks();
-            SH_DBG("[IPD-DRAW] VOID playerCellDrawn=%d total=%d loaded=%d cellMatch=%d mapCell=(%d,%d) tag=%s",
-                   playerCellDrawn, totalChunks, loadedChunks, cellMatchChunks,
+            SH_DBG("[IPD-DRAW] %s playerCellDrawn=%d total=%d loaded=%d cellMatch=%d drawn=%d mapCell=(%d,%d) tag=%s",
+                   (cellMatchChunks == 0 || !playerCellDrawn) ? "VOID" : "ok",
+                   playerCellDrawn, totalChunks, loadedChunks, cellMatchChunks, drawCount,
                    (int)g_Map.cellX, (int)g_Map.cellZ, g_Map.mapTag);
+            /* The cell is derived from the player position, so a garbage cell is
+             * only ever a symptom -- print the position it came from. */
+            SH_DBG("[IPD-DRAW]   branch=%d bufs=%d submit=%d noField0=%d",
+                   g_IpdDbgBranch, g_IpdDbgBufs, g_IpdDbgSubmit, g_IpdDbgNoField0);
+            g_IpdDbgBufs = g_IpdDbgSubmit = g_IpdDbgNoField0 = 0;
+            SH_DBG("[IPD-DRAW]   playerPos=(%d,%d,%d) raw=(%08x,%08x) mapPos=(%d,%d)",
+                   (int)g_SysWork.playerWork.player.position.vx,
+                   (int)g_SysWork.playerWork.player.position.vy,
+                   (int)g_SysWork.playerWork.player.position.vz,
+                   (unsigned)g_SysWork.playerWork.player.position.vx,
+                   (unsigned)g_SysWork.playerWork.player.position.vz,
+                   (int)g_Map.positionX, (int)g_Map.positionZ);
             {
                 s_Chunk* c;
                 for (c = &g_Map.activeChunks[0]; c < &g_Map.activeChunks[g_Map.activeChunkCount]; c++)
@@ -3101,6 +3125,18 @@ void Ipd_ChunkDraw(s_IpdHeader* ipdHdr, q19_12 posX, q19_12 posZ, GsOT* ot, bool
     modelCoord.flg         = true;
     modelInfo.field_0 = 0;
     modelCoord.super       = NULL;
+
+#ifdef SH_PC_PORT
+    /* Which branch this chunk takes and how much it actually hands to the model
+     * draw. "chunks drawn=3" above and zero textured prims in the OT can only be
+     * separated here: either the buffer walk selects nothing, or the instances
+     * have no modelHdr, or func_80057090 drops them. */
+    {
+        g_IpdDbgBranch = (g_DebugCamEnabled || g_PcConfig.disableCulling || Pc_WholeMapDrawActive())
+                         ? 1 : (!g_Map.isExterior ? 2 : 3);
+        g_IpdDbgBufs += ipdHdr->modelBufferCount;
+    }
+#endif
 
 #ifdef SH_PC_PORT
     /* NOTE (Xbox): an earlier fix routed ALL exteriors through this draw-all

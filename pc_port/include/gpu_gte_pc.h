@@ -99,6 +99,9 @@ static inline unsigned int gte_stIR1_func(void) { return MFC2(9); }
 
 /* gte_SetRotMatrix_Row0_1 - Load rotation matrix rows 0 and 1 */
 #undef gte_SetRotMatrix_Row0_1
+/* Raw word loads DELIBERATELY -- see gtereg.h. The control registers' halfword
+ * accessors are not flipped for big-endian, so a raw word load of an s16 pair
+ * cancels out correctly. */
 #define gte_SetRotMatrix_Row0_1(r0) do { \
     unsigned int *_p = (unsigned int*)(r0); \
     CTC2(_p[0], 0); \

@@ -17,6 +17,8 @@
 #include "tex_pack.h"
 #include "tim_endian.h"
 #include "anm_endian.h"
+#include "demo_endian.h"
+#include "bodyprog/demo.h"
 #include "sh_log.h"
 
 #ifndef _WIN32
@@ -823,6 +825,28 @@ bool Fs_QueueUpdatePostLoad(s_FsQueueEntry* entry)
             if (entry->info != NULL && entry->info->type == FileType_Anm)
             {
                 Anm_SwapForBigEndian((void*)entry->data);
+            }
+
+            /* The two attract-demo blobs, same story: demo.c reads them with a
+             * bare Fs_QueueStartRead onto DEMO_WORK() and a scratch buffer, no
+             * post-load and no reformat walker, so their multi-byte fields stay
+             * little-endian. FileType_Dat is shared by unrelated files, so key
+             * on the file index the demo picked rather than on the type alone.
+             * The demo savegame's playerPositionX/Z are what SysWork_Savegame-
+             * ReadPlayer hands the player, and reversed they put the player
+             * 100000 units outside the map -- see demo_endian.c. */
+            if (entry->info != NULL && entry->info->type == FileType_Dat)
+            {
+                const s32 fileIdx = (s32)(entry->info - g_FileTable);
+
+                if (fileIdx == g_Demo_DemoFileIdx)
+                {
+                    DemoWork_SwapForBigEndian((void*)entry->data);
+                }
+                else if (fileIdx == g_Demo_PlayFileIdx)
+                {
+                    DemoFrames_SwapForBigEndian((void*)entry->data, Fs_GetFileSize(fileIdx));
+                }
             }
 
             switch (postLoad)

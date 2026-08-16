@@ -97,6 +97,9 @@ static int s_cnGt = 0, s_cnFogged = 0;    /* GT prims / with nonzero fog pads */
 static int s_cnPadMin = 999, s_cnPadMax = -1;
 static int s_cnAbr[4];                    /* semi-trans prims per ABR mode */
 static int s_cnLines = 0, s_cnUnk = 0;    /* line prims / unknown-code skips */
+static int s_cnType[16];                  /* prims per code>>4 (see [PTYPE]) */
+static unsigned char s_cnCodeSeen[256];   /* which exact codes the walk saw     */
+static int s_cnOversized = 0;             /* polys PolyOversized threw away     */
 static int s_bbMinX = 99999, s_bbMaxX = -99999, s_bbMinY = 99999, s_bbMaxY = -99999;
 static int s_unkLogged = 0;               /* [PRIM?] one-shot budget per boot */
 
@@ -729,7 +732,11 @@ static int PolyOversized(const VERTTYPE* xy, int stridePairs, int n)
         if (y < minY) minY = y;
         if (y > maxY) maxY = y;
     }
-    return (maxX - minX) >= 1024 || (maxY - minY) >= 512;
+    if ((maxX - minX) >= 1024 || (maxY - minY) >= 512) {
+        s_cnOversized++;
+        return 1;
+    }
+    return 0;
     /* REVERTED: a speculative "GTE-rail backstop" used to drop any prim with a
      * vertex exactly at the +-1023/-1024 saturation rail whose span exceeded
      * 400x300. It did NOT fix the reported flicker, and it can silently delete
@@ -1206,6 +1213,8 @@ static int ParsePrim(P_TAG* tag)
     const int primType = tag->code & 0xF0;
 
     s_cnPrims++;
+    s_cnType[primType >> 4]++;
+    s_cnCodeSeen[tag->code & 0xFF] = 1;
 
     switch (primType) {
     case 0x00: {
@@ -1291,6 +1300,31 @@ void DrawOTag(u_long* p)
                    s_cnGt, s_cnFogged, s_cnPadMin > 128 ? -1 : s_cnPadMin, s_cnPadMax);
             SH_DBG("[ABR] avg=%d add=%d sub=%d q=%d lines=%d unk=%d",
                    s_cnAbr[0], s_cnAbr[1], s_cnAbr[2], s_cnAbr[3], s_cnLines, s_cnUnk);
+            /* Which code group the walk actually saw. prims >> nodes means the
+             * inner packet loop is desynchronising and re-parsing padding, and
+             * the group it lands in says what it is reading. */
+            SH_DBG("[PTYPE] 0x00=%d 0x20=%d 0x30=%d 0x60=%d 0x70=%d 0xA0=%d 0xE0=%d oversized=%d",
+                   s_cnType[0x0], s_cnType[0x2], s_cnType[0x3], s_cnType[0x6],
+                   s_cnType[0x7], s_cnType[0xA], s_cnType[0xE], s_cnOversized);
+            /* The exact command bytes, not just their group: "gt=0 but 26400
+             * polys" is either untextured geometry or a misread code byte, and
+             * only the low nibble tells the two apart. */
+            {
+                static const char HEX[] = "0123456789abcdef";
+                char buf[160];
+                int  n = 0, c;
+                for (c = 0; c < 256 && n < (int)sizeof(buf) - 4; c++) {
+                    if (!s_cnCodeSeen[c]) continue;
+                    buf[n++] = HEX[(c >> 4) & 0xF];
+                    buf[n++] = HEX[c & 0xF];
+                    buf[n++] = ' ';
+                }
+                buf[n] = '\0';
+                SH_DBG("[PCODE] %s", buf);
+            }
+            memset(s_cnType, 0, sizeof(s_cnType));
+            memset(s_cnCodeSeen, 0, sizeof(s_cnCodeSeen));
+            s_cnOversized = 0;
             /* Where the render frame goes: walk = the whole DrawOTag(s) (parse +
              * transform + emit + submit); draw = just the GPU-command submission
              * (FlushBatch); parse ~= walk - draw. One frame's totals (reset each

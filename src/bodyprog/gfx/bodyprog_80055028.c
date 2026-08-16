@@ -1760,8 +1760,15 @@ void func_80057090(s_ModelInfo* modelInfo, GsOT* arg1, s32 arg2, MATRIX* viewMat
     }
 #endif
 
+#ifdef SH_PC_PORT
+    { extern int g_IpdDbgSubmit; g_IpdDbgSubmit++; }
+#endif
+
     if (modelInfo->field_0 < 0)
     {
+#ifdef SH_PC_PORT
+        { extern int g_IpdDbgNoField0; g_IpdDbgNoField0++; }
+#endif
         return;
     }
 
@@ -1923,6 +1930,18 @@ void func_800574D4(s_MeshHeader* meshHdr, s_GteScratchData* scratchData) // 0x80
         *(u32*)screenXy++ = *(u32*)vertexXy++;
     }
 
+#ifdef SH_PC_PORT
+    {
+        extern int g_MeshDbgBudget;
+        if (g_MeshDbgBudget > 0 && g_GameWork.gameState == GameState_InGame)
+            SH_DBG("[VCOPY] 574D4 n=%d f18C=%d,%d srcZ=%d,%d dst=%p",
+                   (int)meshHdr->vertexCount,
+                   (int)scratchData->field_18C[0], (int)scratchData->field_18C[1],
+                   (int)meshHdr->verticesZ[0], (int)meshHdr->verticesZ[1],
+                   (void*)&scratchData->field_18C[0]);
+    }
+#endif
+
     unkPtr     = &meshHdr->unkPtr_14[0];
     unkPtrDest = &scratchData->field_2B8[0];
 
@@ -1953,6 +1972,19 @@ void func_8005759C(s_MeshHeader* meshHdr, s_GteScratchData* scratchData, s32 ver
         *screenXyPtr++  = *vertexXyPtr++;
         *field_18CPtr++ = *vertexZPtr++;
     }
+
+#ifdef SH_PC_PORT
+    {
+        extern int g_MeshDbgBudget;
+        if (g_MeshDbgBudget > 0 && g_GameWork.gameState == GameState_InGame)
+            SH_DBG("[VCOPY] 5759C n=%d vofs=%d f18C=%d,%d srcZ=%d,%d dst=%p",
+                   (int)meshHdr->vertexCount, (int)vertOffset,
+                   (int)scratchData->field_18C[vertOffset],
+                   (int)scratchData->field_18C[vertOffset + 1],
+                   (int)meshHdr->verticesZ[0], (int)meshHdr->verticesZ[1],
+                   (void*)&scratchData->field_18C[vertOffset]);
+    }
+#endif
 
     field_14Ptr  = meshHdr->unkPtr_14;
     field_2B8Ptr = &scratchData->field_2B8[normalOffset];
@@ -2161,6 +2193,24 @@ void func_80057B7C(s_MeshHeader* meshHdr, s32 offset, s_GteScratchData* scratchD
         (((u16)(zv)) < (1u << temp_s2) ? g_WorldEnvWork.fogRamp[(((u32)(u16)(zv)) << 7) >> temp_s2] : 0xFF)
 #endif
 
+#ifdef SH_PC_PORT
+    {
+        extern int g_MeshDbgBudget;
+        if (g_MeshDbgBudget > 0 && g_GameWork.gameState == GameState_InGame)
+            SH_DBG("[RTPT] entry f18C=%d,%d,%d ofs=%d",
+                   (int)scratchData->field_18C[0], (int)scratchData->field_18C[1],
+                   (int)scratchData->field_18C[2], (int)offset);
+            /* RTPT returns zeros from valid vertices, so the other input is the
+             * matrix. A degenerate rotation or a translation putting everything
+             * behind the eye both read as SZ=0. */
+            SH_DBG("[RTPT] mat R=[%d %d %d][%d %d %d][%d %d %d] T=[%d %d %d]",
+                   (int)mat->m[0][0], (int)mat->m[0][1], (int)mat->m[0][2],
+                   (int)mat->m[1][0], (int)mat->m[1][1], (int)mat->m[1][2],
+                   (int)mat->m[2][0], (int)mat->m[2][1], (int)mat->m[2][2],
+                   (int)mat->t[0], (int)mat->t[1], (int)mat->t[2]);
+    }
+#endif
+
     SetRotMatrix(mat);
     SetTransMatrix(mat);
 
@@ -2187,6 +2237,38 @@ void func_80057B7C(s_MeshHeader* meshHdr, s32 offset, s_GteScratchData* scratchD
     temp_a2[0] = scratchData->field_380.field_0.m[0][2];
     temp_a2[1] = scratchData->field_380.field_0.m[2][0];
     temp_a2[2] = scratchData->field_380.field_0.t[0];
+
+#ifdef SH_PC_PORT
+    /* Both RTPT outputs came back zero on PS3 (screen xy AND depth), which can
+     * only mean the inputs were zero or the op did not run. Print what actually
+     * went in: the source vertex array, and the packed matrix gte_ldv3c reads. */
+    {
+        extern int g_MeshDbgBudget;
+        if (g_MeshDbgBudget > 0 && g_GameWork.gameState == GameState_InGame)
+        {
+            g_MeshDbgBudget--;
+            SH_DBG("[RTPT] src=%p n=%d v0=(%d,%d) v1=(%d,%d) z0=%d",
+                   (void*)meshHdr->verticesXy, (int)meshHdr->vertexCount,
+                   (int)meshHdr->verticesXy[0].vx, (int)meshHdr->verticesXy[0].vy,
+                   (int)meshHdr->verticesXy[1].vx, (int)meshHdr->verticesXy[1].vy,
+                   (int)meshHdr->verticesZ[0]);
+            SH_DBG("[RTPT] in m00=%d m01=%d m02=%d | out sxy0=(%d,%d) sz0=%d",
+                   (int)scratchData->field_380.field_0.m[0][0],
+                   (int)scratchData->field_380.field_0.m[0][1],
+                   (int)scratchData->field_380.field_0.m[0][2],
+                   (int)screenXy[0].vx, (int)screenXy[0].vy, (int)temp_a2[0]);
+            SH_DBG("[RTPT] dst=%p scratch=%p", (void*)&scratchData->field_18C[0], (void*)scratchData);
+            SH_DBG("[RTPT] ofs=%d f18C[ofs..+2]=%d,%d,%d f18C[0]=%d srcZ=%d,%d,%d",
+                   (int)offset,
+                   (int)scratchData->field_18C[offset],
+                   (int)scratchData->field_18C[offset + 1],
+                   (int)scratchData->field_18C[offset + 2],
+                   (int)scratchData->field_18C[0],
+                   (int)meshHdr->verticesZ[0], (int)meshHdr->verticesZ[1],
+                   (int)meshHdr->verticesZ[2]);
+        }
+    }
+#endif
 
     screenXy += 3;
     var_t1  += 3;
@@ -2260,6 +2342,10 @@ void func_80057B7C(s_MeshHeader* meshHdr, s32 offset, s_GteScratchData* scratchD
         }
     }
 }
+
+#ifdef SH_PC_PORT
+int g_MeshDbgBudget = 24;
+#endif
 
 void Gfx_MeshDraw(s_MeshHeader* meshHdr, s_GteScratchData* scratchData, GsOT_TAG* tag, bool arg3) // 0x8005801C
 {
@@ -2390,6 +2476,22 @@ void Gfx_MeshDraw(s_MeshHeader* meshHdr, s_GteScratchData* scratchData, GsOT_TAG
 
     prim = meshHdr->primitives;
 
+#ifdef SH_PC_PORT
+    /* Which of Gfx_MeshDraw's branches this mesh takes, and how many prims it
+     * has to give. Without this, "no [MESH] depth lines" is ambiguous between
+     * "the branch was not taken" and "the loop never ran". */
+    {
+        extern int g_MeshDbgBudget;
+        if (g_MeshDbgBudget > 0 && g_GameWork.gameState == GameState_InGame)
+        {
+            SH_DBG("[MESH] enter prims=%d wenv0=%d fog=%d cond=0x%x",
+                   (int)meshHdr->primitiveCount, (int)g_WorldEnvWork.field_0,
+                   (int)g_WorldEnvWork.isFogEnabled,
+                   (unsigned)(*(u32*)&scratchData->field_380.s_0.field_C & 0xFFFFFF));
+        }
+    }
+#endif
+
     if (g_WorldEnvWork.field_0 != 0)
     {
         if (g_WorldEnvWork.isFogEnabled != 0)
@@ -2429,6 +2531,25 @@ void Gfx_MeshDraw(s_MeshHeader* meshHdr, s_GteScratchData* scratchData, GsOT_TAG
                     }
 
                     SH_WHOLEMAP_DEPTH_RESCUE(scratchData->field_380.s_0.field_18, arg3);
+#ifdef SH_PC_PORT
+                    /* The polygon's view depth decides both the <=0 / >far
+                     * rejects and the OT bucket, so it is the one number that
+                     * separates "nothing was submitted" from "everything was
+                     * rejected". Budgeted, in-game only. */
+                    {
+                        extern int g_MeshDbgBudget;
+                        if (g_MeshDbgBudget > 0 && g_GameWork.gameState == GameState_InGame)
+                        {
+                            g_MeshDbgBudget--;
+                            SH_DBG("[MESH] z=%d far=%d sxy0=(%d,%d) idx=%d",
+                                   (int)scratchData->field_380.s_0.field_18,
+                                   (int)scratchData->field_380.s_0.field_1C,
+                                   (int)scratchData->screenXy_0[scratchData->field_380.s_0.field_10].vx,
+                                   (int)scratchData->screenXy_0[scratchData->field_380.s_0.field_10].vy,
+                                   (int)scratchData->field_380.s_0.field_10);
+                        }
+                    }
+#endif
                     if (scratchData->field_380.s_0.field_18 <= 0)
                     {
                         continue;
@@ -2585,10 +2706,16 @@ void Gfx_MeshDraw(s_MeshHeader* meshHdr, s_GteScratchData* scratchData, GsOT_TAG
                         gte_dpcl();
                         PSX_ST_RGB(poly3, r3, MFC2(22));
 
-                        *(s32*)&poly3->u0 = *(s32*)&prim->field_0;
-                        *(s32*)&poly3->u1 = *(s32*)&prim->field_4 & 0xFFFFFF;
-                        *(u16*)&poly3->u2 = prim->field_8;
-                        *(u16*)&poly3->u3 = prim->field_A;
+                        /* The UV quartets were four punned wide stores that
+                         * read straight across s_Primitive: field_0 with the
+                         * clut behind it, field_4 with the tpage byte masked
+                         * out of field_6. Both the load and the store were
+                         * little-endian-only. Composed explicitly now, from
+                         * fields lm_endian.c has already put in host order. */
+                        PSX_ST_UV(poly3, u0, (SH_PACK_U32)prim->field_0 | ((SH_PACK_U32)prim->field_2 << 16));
+                        PSX_ST_UV(poly3, u1, (SH_PACK_U32)prim->field_4 | ((SH_PACK_U32)(prim->field_6.flags & 0xFF) << 16));
+                        PSX_ST_UV2(poly3, u2, v2, prim->field_8);
+                        PSX_ST_UV2(poly3, u3, v3, prim->field_A);
 
                         setlen(poly3, 12);
                         setlen(poly1, 8);
@@ -2786,10 +2913,10 @@ void Gfx_MeshDraw(s_MeshHeader* meshHdr, s_GteScratchData* scratchData, GsOT_TAG
                     gte_dpcl();
                     PSX_ST_RGB(poly3, r3, MFC2(22));
 
-                    *(s32*)&poly3->u0 = *(s32*)&prim->field_0;
-                    *(s32*)&poly3->u1 = *(s32*)&prim->field_4 & 0xFFFFFF;
-                    *(u16*)&poly3->u2 = prim->field_8;
-                    *(u16*)&poly3->u3 = prim->field_A;
+                    PSX_ST_UV(poly3, u0, (SH_PACK_U32)prim->field_0 | ((SH_PACK_U32)prim->field_2 << 16));
+                    PSX_ST_UV(poly3, u1, (SH_PACK_U32)prim->field_4 | ((SH_PACK_U32)(prim->field_6.flags & 0xFF) << 16));
+                    PSX_ST_UV2(poly3, u2, v2, prim->field_8);
+                    PSX_ST_UV2(poly3, u3, v3, prim->field_A);
 
                     setlen(poly3, 12);
 #ifdef SH_PC_PORT
@@ -2996,10 +3123,10 @@ void Gfx_MeshDraw(s_MeshHeader* meshHdr, s_GteScratchData* scratchData, GsOT_TAG
                 gte_dpcs();
                 PSX_ST_RGB(poly3, r3, MFC2(22));
 
-                *(s32*)&poly3->u0 = *(s32*)&prim->field_0;
-                *(s32*)&poly3->u1 = *(s32*)&prim->field_4 & 0xFFFFFF;
-                *(u16*)&poly3->u2 = prim->field_8;
-                *(u16*)&poly3->u3 = prim->field_A;
+                PSX_ST_UV(poly3, u0, (SH_PACK_U32)prim->field_0 | ((SH_PACK_U32)prim->field_2 << 16));
+                PSX_ST_UV(poly3, u1, (SH_PACK_U32)prim->field_4 | ((SH_PACK_U32)(prim->field_6.flags & 0xFF) << 16));
+                PSX_ST_UV2(poly3, u2, v2, prim->field_8);
+                PSX_ST_UV2(poly3, u3, v3, prim->field_A);
 
                 setlen(poly3, 12);
                 setlen(poly2, 8);
@@ -3240,10 +3367,10 @@ __block1530:
                 PSX_ST_RGB(poly0, r3, 0x3C000000);
             }
 
-            *(s32*)&poly0->u0 = *(s32*)&prim->field_0;
-            *(s32*)&poly0->u1 = *(s32*)&prim->field_4 & 0xFFFFFF;
-            *(u16*)&poly0->u2 = prim->field_8;
-            *(u16*)&poly0->u3 = prim->field_A;
+            PSX_ST_UV(poly0, u0, (SH_PACK_U32)prim->field_0 | ((SH_PACK_U32)prim->field_2 << 16));
+            PSX_ST_UV(poly0, u1, (SH_PACK_U32)prim->field_4 | ((SH_PACK_U32)(prim->field_6.flags & 0xFF) << 16));
+            PSX_ST_UV2(poly0, u2, v2, prim->field_8);
+            PSX_ST_UV2(poly0, u3, v3, prim->field_A);
 
 #ifdef SH_PC_PORT
             /* PSX command byte 0x3C lands in p1/p2/p3 which PsyCross reads as
@@ -3423,10 +3550,10 @@ __block19CC:
 
             *(s32*)&poly4->r0 = *(s32*)&scratchData->field_380.s_0.field_8;
 
-            *(s32*)&poly4->u0 = *(s32*)&prim->field_0;
-            *(s32*)&poly4->u1 = *(s32*)&prim->field_4 & 0xFFFFFF;
-            *(u16*)&poly4->u2 = prim->field_8;
-            *(u16*)&poly4->u3 = prim->field_A;
+            PSX_ST_UV(poly4, u0, (SH_PACK_U32)prim->field_0 | ((SH_PACK_U32)prim->field_2 << 16));
+            PSX_ST_UV(poly4, u1, (SH_PACK_U32)prim->field_4 | ((SH_PACK_U32)(prim->field_6.flags & 0xFF) << 16));
+            PSX_ST_UV2(poly4, u2, v2, prim->field_8);
+            PSX_ST_UV2(poly4, u3, v3, prim->field_A);
 
             setlen(poly4, 9);
 
@@ -3629,10 +3756,13 @@ void func_80059E34(u32 arg0, s_MeshHeader* meshHdr, s_GteScratchData* scratchDat
 #endif
 
         PSX_ST_RGBC(poly, packedColor);
-        *(s32*)&poly->u0 = *(s32*)&prim->field_0;
-        *(s32*)&poly->u1 = ((*(u32*)&prim->field_4 & 0x1FFFFF) | (var_a2 << 16)); // Maybe `field_4` is bitfield
-        *(u16*)&poly->u2 = prim->field_8;
-        *(u16*)&poly->u3 = prim->field_A;
+        PSX_ST_UV(poly, u0, (SH_PACK_U32)prim->field_0 | ((SH_PACK_U32)prim->field_2 << 16));
+        /* Same composed word as the other UV sites, then the original 21-bit
+         * mask and tpage merge applied to it. */
+        PSX_ST_UV(poly, u1, ((((SH_PACK_U32)prim->field_4 | ((SH_PACK_U32)(prim->field_6.flags & 0xFF) << 16)) & 0x1FFFFF)
+                             | ((SH_PACK_U32)var_a2 << 16)));
+        PSX_ST_UV2(poly, u2, v2, prim->field_8);
+        PSX_ST_UV2(poly, u3, v3, prim->field_A);
 
         setlen(poly, 9);
 

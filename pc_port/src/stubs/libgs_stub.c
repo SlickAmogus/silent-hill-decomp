@@ -1398,6 +1398,18 @@ void GsInitCoordinate2(void *super, GsCOORDINATE2 *coord)
         coord->coord.m[0][0] = 4096;
         coord->coord.m[1][1] = 4096;
         coord->coord.m[2][2] = 4096;
+        /* workm too, NOT just coord. flg below claims "already computed", which
+         * is exactly the claim that Vw_CoordHierarchyMatrixCompute's up-walk
+         * stops on -- it then multiplies the child by this node's workm. Left
+         * at the memset zero, a root coord silently contributes a ZERO matrix
+         * to everything beneath it. That is what blanked the PS3 view: the
+         * camera's own matrix was a clean identity and vwViewPointInfo.vwcoord
+         * (its parent, flg=1) zeroed the product, so VbWvsMatrix came out all
+         * zeros, every RTPT returned SZ=0, and Gfx_MeshDraw discarded the whole
+         * world on `if (depth <= 0) continue`. */
+        coord->workm.m[0][0] = 4096;
+        coord->workm.m[1][1] = 4096;
+        coord->workm.m[2][2] = 4096;
         coord->super = (GsCOORDINATE2*)super;
         /* If no parent (root of hierarchy), mark as pre-computed so
          * Vw_CoordHierarchyMatrixCompute stops traversal here. */

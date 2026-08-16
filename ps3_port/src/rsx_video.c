@@ -26,6 +26,7 @@
 #include <sysmodule/sysmodule.h>
 
 #include "ps3_hal.h"
+#include "sh_log.h"
 
 /* The command buffer is carved OUT OF the host/IO region, so the two cannot be
  * the same size -- sizing both at 1 MB left no room for anything else and
@@ -315,9 +316,23 @@ static void BindTexOffset(u32 offset, int w, int h)
 void Ps3Rsx_BindTexture(const void* pixels, int w, int h)
 {
     u32 off;
+    int rc;
     if (!s_ready || !pixels || w <= 0 || h <= 0)
         return;
-    if (rsxAddressToOffset((void*)pixels, &off) != 0)
+    rc = rsxAddressToOffset((void*)pixels, &off);
+    /* The decoded PSX pages come out of psx_vram.c's ARGB cache, i.e. ordinary
+     * heap, while BindTexOffset declares GCM_LOCATION_RSX. Whether that is a
+     * silent no-bind or a GPU stall depends entirely on whether this conversion
+     * succeeds, so say which -- once. */
+    {
+        static int s_logged;
+        if (!s_logged) {
+            s_logged = 1;
+            SH_DBG("[RSX] first texture bind: ptr=%p %dx%d rsxAddressToOffset=%d off=0x%x",
+                   pixels, w, h, rc, (unsigned)off);
+        }
+    }
+    if (rc != 0)
         return;                 /* not RSX-visible: leave the last bind alone */
     BindTexOffset(off, w, h);
 }
@@ -473,8 +488,28 @@ void Ps3Rsx_WaitFlip(void)
         return;
     /* 200us, not a bare yield: RPCS3's syscall census measured 103 million
      * sys_timer_usleep calls in 47 seconds with Ps3_SleepMs(0) here. The
-     * granularity is invisible against a 16.6ms frame. */
-    while (gcmGetFlipStatus() != 0)
-        Ps3_SleepUs(200);
+     * granularity is invisible against a 16.6ms frame.
+     *
+     * BOUNDED, because unbounded is a whole-game hang: if the RSX stops
+     * retiring commands the flip never lands and this spins forever. That is
+     * exactly how the first in-game frame presented -- the game froze on entry
+     * to gameplay with the PPU alive, and the only visible symptom anywhere was
+     * sys_timer_usleep climbing at ~5000/s in RPCS3's syscall census, which is
+     * this loop at 200us. A stalled GPU should cost a dropped frame, not the
+     * session. */
+    {
+        int spins = 0;
+        while (gcmGetFlipStatus() != 0) {
+            if (++spins > 2500) {       /* ~500ms */
+                static int s_logged;
+                if (!s_logged) {
+                    s_logged = 1;
+                    SH_DBG("[RSX] flip did not complete in 500ms -- GPU stalled; continuing");
+                }
+                break;
+            }
+            Ps3_SleepUs(200);
+        }
+    }
     gcmResetFlipStatus();
 }

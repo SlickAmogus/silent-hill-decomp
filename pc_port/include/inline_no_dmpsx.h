@@ -40,6 +40,10 @@ extern void PGXP_StoreAddr(void* addr, int slot);
 /* gte_ldv3c - Load 3 vertices (6 regs: VXY0,VZ0, VXY1,VZ1, VXY2,VZ2)
  * from a contiguous array of 3 SVECTORs (24 bytes).
  * PSX: lwc2 $0-$5 from r0. PsyCross doesn't define this. */
+/* Raw word loads DELIBERATELY -- see gtereg.h. The GTE register HALFWORD
+ * accessors are not flipped for big-endian, so a raw word load of an s16 pair
+ * lands the first component where .sw.l reads it and the two wrongs cancel.
+ * Only the BYTE views are flipped (hence PSX_LD_CVEC on the colour path). */
 #undef gte_ldv3c
 #define gte_ldv3c( r0 ) do { \
     uint *_p = (uint*)((char*)(r0)); \

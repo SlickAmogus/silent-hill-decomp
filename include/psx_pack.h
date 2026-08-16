@@ -82,4 +82,11 @@ typedef unsigned int SH_PACK_U32;
 
 #endif /* big-endian */
 
+/* (u8 u, u8 v) written from ONE little-endian-composed halfword -- the shape of
+ * `*(u16*)&poly->u2 = prim->field_8;`. Needs no endian split: naming the two
+ * bytes is what makes it portable, and it compiles to the same two stores
+ * everywhere. `w` is LE-composed, i.e. u in the low byte. */
+#define PSX_ST_UV2(p, uf, vf, w) \
+    ((p)->uf = (unsigned char)(w), (p)->vf = (unsigned char)(((SH_PACK_U32)(w)) >> 8))
+
 #endif /* PSX_PACK_H */
