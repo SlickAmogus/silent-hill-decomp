@@ -105,6 +105,11 @@ static int s_cnOversized = 0;             /* polys PolyOversized threw away     
  * back zeroed colours -- so accumulate what the polys are actually tinted. */
 static unsigned s_cnRgbSum[3];
 static int      s_cnRgbN, s_cnRgbMaxC[3];
+/* Prims that fell back to the WHITE texture because TexLookup returned 0.
+ * A white bind renders as the flat vertex colour, which is indistinguishable
+ * from 'untextured' by eye but obvious here. */
+static int      s_cnWhite, s_cnTexed;
+static int      s_wedgeLogged;
 static int s_bbMinX = 99999, s_bbMaxX = -99999, s_bbMinY = 99999, s_bbMaxY = -99999;
 static int s_unkLogged = 0;               /* [PRIM?] one-shot budget per boot */
 
@@ -244,6 +249,18 @@ static inline unsigned int* TexLookup(int tpage, int clut)
     if (!r) {
         pal = 0;
         r   = PsxVram_GetTexture(tpage, clut);
+    }
+    if (!r) {
+        /* A NULL here becomes a WHITE bind, which on screen is identical to
+         * 'untextured'. Name the page/clut once per distinct pair. */
+        static int s_fLogged; static int s_fSeen[16]; int _k;
+        int _key = ((tpage & 0xFFFF) << 16) | (clut & 0xFFFF);
+        for (_k = 0; _k < s_fLogged; _k++) if (s_fSeen[_k] == _key) break;
+        if (_k == s_fLogged && s_fLogged < 16) {
+            s_fSeen[s_fLogged++] = _key;
+            SH_DBG("[TEXNULL] tpage=%04x clut=%04x tp=%d clutRow=%d",
+                   (unsigned)tpage, (unsigned)clut, (tpage >> 7) & 3, (clut >> 6) & 0x3FF);
+        }
     }
     s_pendingPal = pal;
     if (pal) { s_pendingUvX = PAL_UV_SCALE; s_pendingUvY = PAL_UV_SCALE; }
@@ -857,6 +874,43 @@ static int ProcessPoly(P_TAG* tag)
                 if (PolyOversized(xy, 2, 4)) return primLen;
             }
             texAddr = TexLookup(p4->tpage, p4->clut);
+            {   /* Is the decoded page itself flat? Sample it at this prim's own
+                 * UVs plus a spread across the page. A uniform result means the
+                 * DECODE is wrong, a varied one means the sampling is. */
+                static int s_texDump;
+                if (texAddr && s_texDump < 4) {
+                    const unsigned* t = (const unsigned*)texAddr;
+                    s_texDump++;
+                    SH_DBG("[TEXPIX] tp=%04x cl=%04x uv0=(%d,%d) px=%08x %08x %08x %08x",
+                           (unsigned)p4->tpage, (unsigned)p4->clut,
+                           (int)p4->u0, (int)p4->v0,
+                           t[(p4->v0 & 255) * 256 + (p4->u0 & 255)],
+                           t[0], t[128 * 256 + 128], t[255 * 256 + 255]);
+                    SH_DBG("[TEXPIX] row64: %08x %08x %08x %08x %08x %08x",
+                           t[64 * 256 + 8], t[64 * 256 + 40], t[64 * 256 + 72],
+                           t[64 * 256 + 104], t[64 * 256 + 136], t[64 * 256 + 200]);
+                }
+            }
+            {   /* The visible defect is a handful of hugely stretched quads.
+             * Sample THOSE: everything else in the frame is well-formed. */
+                int mnx = p4->x0, mxx = p4->x0, mny = p4->y0, mxy = p4->y0;
+                int xs[3], ys[3], k;
+                xs[0]=p4->x1; ys[0]=p4->y1; xs[1]=p4->x2; ys[1]=p4->y2;
+                xs[2]=p4->x3; ys[2]=p4->y3;
+                for (k = 0; k < 3; k++) {
+                    if (xs[k] < mnx) mnx = xs[k]; if (xs[k] > mxx) mxx = xs[k];
+                    if (ys[k] < mny) mny = ys[k]; if (ys[k] > mxy) mxy = ys[k];
+                }
+                if (((mxx - mnx) > 400 || (mxy - mny) > 400) && s_wedgeLogged < 8) {
+                    s_wedgeLogged++;
+                    SH_DBG("[WEDGE] xy=(%d,%d)(%d,%d)(%d,%d)(%d,%d) uv=(%d,%d)(%d,%d)(%d,%d)(%d,%d) tp=%04x cl=%04x tex=%p",
+                           (int)p4->x0,(int)p4->y0,(int)p4->x1,(int)p4->y1,
+                           (int)p4->x2,(int)p4->y2,(int)p4->x3,(int)p4->y3,
+                           (int)p4->u0,(int)p4->v0,(int)p4->u1,(int)p4->v1,
+                           (int)p4->u2,(int)p4->v2,(int)p4->u3,(int)p4->v3,
+                           (unsigned)p4->tpage,(unsigned)p4->clut,(void*)texAddr);
+                }
+            }
             PutVertUV(&v[0], p4->x0, p4->y0, p4->r0, p4->g0, p4->b0, p4->u0, p4->v0);
             PutVertUV(&v[1], p4->x1, p4->y1, p4->r1, p4->g1, p4->b1, p4->u1, p4->v1);
             PutVertUV(&v[2], p4->x2, p4->y2, p4->r2, p4->g2, p4->b2, p4->u2, p4->v2);
@@ -983,9 +1037,23 @@ static int ProcessPoly(P_TAG* tag)
      * texture-pipeline slowdown. s_curTex is reset per DrawOTag. */
     if (texAddr != s_curTex || s_pendingPal != s_curPal) {
         if (texAddr) {
+            s_cnTexed++;
             if (s_pendingPal) GpuNv2a_BindPaletted(texAddr, s_pendingPal);
             else              GpuNv2a_BindTexture(texAddr, s_pendingTexW, s_pendingTexH);
         } else {
+            s_cnWhite++;
+            {   /* Name the textures that fail to resolve -- a white bind is
+                 * indistinguishable from 'untextured' on screen. One line per
+                 * distinct tpage/clut, capped. */
+                static int s_wLogged; static int s_wSeen[16]; int _k, _key;
+                _key = ((blendTpage & 0xFFFF) << 16) | (s_curTpage & 0xFFFF);
+                for (_k = 0; _k < s_wLogged; _k++) if (s_wSeen[_k] == _key) break;
+                if (_k == s_wLogged && s_wLogged < 16) {
+                    s_wSeen[s_wLogged++] = _key;
+                    SH_DBG("[TEXFAIL] tpage=%04x curTpage=%04x",
+                           (unsigned)blendTpage, (unsigned)s_curTpage);
+                }
+            }
             GpuNv2a_BindWhite();
         }
         s_curTex = texAddr;
@@ -1153,9 +1221,23 @@ static int ProcessSprtTile(P_TAG* tag)
     }
     if (texAddr != s_curTex || s_pendingPal != s_curPal) {
         if (texAddr) {
+            s_cnTexed++;
             if (s_pendingPal) GpuNv2a_BindPaletted(texAddr, s_pendingPal);
             else              GpuNv2a_BindTexture(texAddr, s_pendingTexW, s_pendingTexH);
         } else {
+            s_cnWhite++;
+            {   /* Name the textures that fail to resolve -- a white bind is
+                 * indistinguishable from 'untextured' on screen. One line per
+                 * distinct tpage/clut, capped. */
+                static int s_wLogged; static int s_wSeen[16]; int _k, _key;
+                _key = ((s_curTpage & 0xFFFF) << 16) | (s_curTpage & 0xFFFF);
+                for (_k = 0; _k < s_wLogged; _k++) if (s_wSeen[_k] == _key) break;
+                if (_k == s_wLogged && s_wLogged < 16) {
+                    s_wSeen[s_wLogged++] = _key;
+                    SH_DBG("[TEXFAIL] tpage=%04x curTpage=%04x",
+                           (unsigned)s_curTpage, (unsigned)s_curTpage);
+                }
+            }
             GpuNv2a_BindWhite();
         }
         s_curTex = texAddr;
@@ -1328,6 +1410,14 @@ void DrawOTag(u_long* p)
                    s_bbMinX, s_bbMaxX, s_bbMinY, s_bbMaxY);
             SH_DBG("[FOGPAD] gt=%d fogged=%d padMin=%d padMax=%d",
                    s_cnGt, s_cnFogged, s_cnPadMin > 128 ? -1 : s_cnPadMin, s_cnPadMax);
+            SH_DBG("[TEXW] textured=%d white=%d", s_cnTexed, s_cnWhite);
+            /* fogColor*f is ADDED to every fogged vertex, so a wrong colour
+             * washes the whole world to a flat tint regardless of texture. */
+            SH_DBG("[FOGCOL] rgb=%d,%d,%d (x255)",
+                   (int)(g_PsyX_FogColor[0] * 255.0f),
+                   (int)(g_PsyX_FogColor[1] * 255.0f),
+                   (int)(g_PsyX_FogColor[2] * 255.0f));
+            s_cnTexed = s_cnWhite = 0;
             SH_DBG("[RGB] n=%d avg=%d,%d,%d max=%d,%d,%d", s_cnRgbN,
                    s_cnRgbN ? (int)(s_cnRgbSum[0] / (unsigned)s_cnRgbN) : -1,
                    s_cnRgbN ? (int)(s_cnRgbSum[1] / (unsigned)s_cnRgbN) : -1,

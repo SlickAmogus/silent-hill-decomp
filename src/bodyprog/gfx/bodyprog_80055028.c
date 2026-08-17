@@ -2351,11 +2351,17 @@ void func_80057B7C(s_MeshHeader* meshHdr, s32 offset, s_GteScratchData* scratchD
 }
 
 #ifdef SH_PC_PORT
-int g_MeshDbgBudget = 24;
+int g_MeshDbgBudget = 40;
+/* Which mesh drawer each model takes: func_80057090 picks func_80057344
+ * (Gfx_MeshDraw) or func_8005A21C (func_8005AC50) on modelHdr->field_B_0. */
+int g_DrawerA = 0, g_DrawerB = 0;
 #endif
 
 void Gfx_MeshDraw(s_MeshHeader* meshHdr, s_GteScratchData* scratchData, GsOT_TAG* tag, bool arg3) // 0x8005801C
 {
+#ifdef SH_PC_PORT
+    g_DrawerA++;
+#endif
     s32          sp10;
     s32          sp14;
     s32          sp18;
@@ -4181,6 +4187,9 @@ u8 func_8005AA08(s_MeshHeader* meshHdr, s32 arg1, s_GteScratchData2* scratchData
 
 void func_8005AC50(s_MeshHeader* meshHdr, s_GteScratchData2* scratchData, GsOT_TAG* ot, bool arg3) // 0x8005AC50
 {
+#ifdef SH_PC_PORT
+    { extern int g_DrawerB; g_DrawerB++; }
+#endif
     typedef union
     {
         POLY_GT3* gt3;
@@ -4328,9 +4337,14 @@ void func_8005AC50(s_MeshHeader* meshHdr, s_GteScratchData2* scratchData, GsOT_T
 
             poly.gt3->code = ((prim->field_6.flags >> 15) * 2) | 0x34;
 
-            *(s32*)&poly.gt3->u0 = *(s32*)&prim->field_0 + scratchData->u.s_1.field_8;
-            *(s32*)&poly.gt3->u1 = *(s32*)&prim->field_4 & 0xFFFFFF;
-            *(u16*)&poly.gt3->u2 = prim->field_8;
+            /* Same shape as the UV quartets in Gfx_MeshDraw: composed across
+             * s_Primitive and stored into (u8,u8,u16), so both ends need to be
+             * explicit on big-endian. field_8 here is a UV offset added to the
+             * composed word, exactly as on PSX. */
+            PSX_ST_UV(poly.gt3, u0, ((SH_PACK_U32)prim->field_0 | ((SH_PACK_U32)prim->field_2 << 16))
+                                    + (SH_PACK_U32)scratchData->u.s_1.field_8);
+            PSX_ST_UV(poly.gt3, u1, (SH_PACK_U32)prim->field_4 | ((SH_PACK_U32)(prim->field_6.flags & 0xFF) << 16));
+            PSX_ST_UV2(poly.gt3, u2, v2, prim->field_8);
 
 #ifdef SH_PC_PORT
             /* Encode per-vertex fog so the shader can blend toward fog color
@@ -4429,10 +4443,46 @@ void func_8005AC50(s_MeshHeader* meshHdr, s_GteScratchData2* scratchData, GsOT_T
 
             poly.gt4->code = ((prim->field_6.flags >> 15) * 2) | 0x3C;
 
-            *(s32*)&poly.gt4->u0 = *(s32*)&prim->field_0 + scratchData->u.s_1.field_8;
-            *(s32*)&poly.gt4->u1 = *(s32*)&prim->field_4 & 0xFFFFFF;
-            *(u16*)&poly.gt4->u2 = prim->field_8;
-            *(u16*)&poly.gt4->u3 = prim->field_A;
+            PSX_ST_UV(poly.gt4, u0, ((SH_PACK_U32)prim->field_0 | ((SH_PACK_U32)prim->field_2 << 16))
+                                    + (SH_PACK_U32)scratchData->u.s_1.field_8);
+            PSX_ST_UV(poly.gt4, u1, (SH_PACK_U32)prim->field_4 | ((SH_PACK_U32)(prim->field_6.flags & 0xFF) << 16));
+            PSX_ST_UV2(poly.gt4, u2, v2, prim->field_8);
+            PSX_ST_UV2(poly.gt4, u3, v3, prim->field_A);
+#ifdef SH_PC_PORT
+            {
+                extern int g_MeshDbgBudget;
+                /* Sample the ARTIFACT, not the first prims drawn: the visible
+                 * defect is a handful of hugely stretched wedges, so only log
+                 * polys whose screen span is far larger than any real one. */
+                int _xs[4], _ys[4], _k;
+                int _mnx, _mxx, _mny, _mxy;
+                _xs[0] = poly.gt4->x0; _ys[0] = poly.gt4->y0;
+                _xs[1] = poly.gt4->x1; _ys[1] = poly.gt4->y1;
+                _xs[2] = poly.gt4->x2; _ys[2] = poly.gt4->y2;
+                _xs[3] = poly.gt4->x3; _ys[3] = poly.gt4->y3;
+                _mnx = _mxx = _xs[0]; _mny = _mxy = _ys[0];
+                for (_k = 1; _k < 4; _k++) {
+                    if (_xs[_k] < _mnx) _mnx = _xs[_k];
+                    if (_xs[_k] > _mxx) _mxx = _xs[_k];
+                    if (_ys[_k] < _mny) _mny = _ys[_k];
+                    if (_ys[_k] > _mxy) _mxy = _ys[_k];
+                }
+                if (g_MeshDbgBudget > 0 && g_GameWork.gameState == GameState_InGame &&
+                    ((_mxx - _mnx) > 250 || (_mxy - _mny) > 250))
+                {
+                    g_MeshDbgBudget--;
+                    SH_DBG("[WPOLY] uv=(%d,%d)(%d,%d)(%d,%d)(%d,%d) clut=%04x tpage=%04x",
+                           (int)poly.gt4->u0, (int)poly.gt4->v0, (int)poly.gt4->u1, (int)poly.gt4->v1,
+                           (int)poly.gt4->u2, (int)poly.gt4->v2, (int)poly.gt4->u3, (int)poly.gt4->v3,
+                           (unsigned)poly.gt4->clut, (unsigned)poly.gt4->tpage);
+                    SH_DBG("[WPOLY] xy=(%d,%d)(%d,%d)(%d,%d)(%d,%d) rgb=%d,%d,%d code=%02x",
+                           (int)poly.gt4->x0, (int)poly.gt4->y0, (int)poly.gt4->x1, (int)poly.gt4->y1,
+                           (int)poly.gt4->x2, (int)poly.gt4->y2, (int)poly.gt4->x3, (int)poly.gt4->y3,
+                           (int)poly.gt4->r0, (int)poly.gt4->g0, (int)poly.gt4->b0,
+                           (unsigned)poly.gt4->code);
+                }
+            }
+#endif
 
 #ifdef SH_PC_PORT
             /* Encode per-vertex fog. PsyCross GT4 reads v0 fog from pad2,

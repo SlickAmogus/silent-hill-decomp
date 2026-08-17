@@ -31,6 +31,7 @@
 #include "sh_log.h"
 
 #include "bodyprog/bodyprog.h"
+#include "ipd_endian.h"
 
 /* PSX struct sizes */
 #define PSX_IPD_HEADER_SIZE       0x54  /* header before collision */
@@ -192,6 +193,11 @@ static void ParseIpdModelBuffer(s_IpdModelBuffer* dst, const u8* src, u8* base)
 
     /* subcellPositions: SVECTOR bounding box array, field_2 entries */
     dst->subcellPositions = (SVECTOR*)(base + field14_off);
+
+    /* Both of the above aim INTO the raw disc buffer rather than parsing it,
+     * so on a big-endian host their s16s are still little-endian. Convert here,
+     * where the counts and the pointers are both in hand. No-op on LE. */
+    Ipd_SwapModelBufferPayload(dst);
 }
 
 static void ParseIpdCollisionData(s_IpdCollisionData* dst, const u8* collraw, u8* collbase)
@@ -353,6 +359,9 @@ static void IpdColl_RelocateClobbered(s_IpdCollisionData* dst, const u8* collraw
  * retry on a later frame instead of dereferencing a garbage lmHdr. */
 bool IpdHeader_FixOffsets_PC(s_IpdHeader* ipdHdr)
 {
+    /* Opens the already-swapped set for this buffer; ParseIpdModelBuffer
+     * converts each payload as it resolves the pointers into it. */
+    Ipd_SwapPayloadBegin();
     u8* raw = (u8*)ipdHdr;
 
     /* "Already reformatted" is now decided by the caller (IpdHeader_FixOffsets)

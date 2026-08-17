@@ -209,6 +209,29 @@ void PsxVram_DumpFontStrip(const char* tag)
     }
 }
 
+/* PSX VRAM is a little-endian 16-bit array, and EVERYTHING that reads it --
+ * Psx16ToArgb's 5-5-5-STP unpack, the 4bpp nibble and 8bpp byte index
+ * extraction, the CLUT lookups -- assumes that bit layout inside each word.
+ * LoadImage's source is raw disc data (ReadTIM does not parse, it points
+ * straight into the file buffer), so on a big-endian host every word arrives
+ * byte-reversed.
+ *
+ * On PS3 that put the STP bit (15) where G bit 2 belongs, so EVERY texel
+ * decoded semi-transparent -- measured as alpha 0x80 on every sample -- and
+ * scrambled the colour channels with it. The world still showed "detail",
+ * which is what made it look like a lighting or UV problem rather than a
+ * decode one.
+ *
+ * Converting on the way IN keeps every reader unchanged and costs one swap
+ * per uploaded word. No-op on little-endian. */
+#if defined(__BIG_ENDIAN__) || (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+#define PSX_VRAM_LE16(v)  ((uint16_t)((((uint16_t)(v)) >> 8) | (((uint16_t)(v)) << 8)))
+#define PSX_VRAM_SWAPPED  1
+#else
+#define PSX_VRAM_LE16(v)  ((uint16_t)(v))
+#define PSX_VRAM_SWAPPED  0
+#endif
+
 /* LoadImage: copy w*h 16-bit source pixels into VRAM at (x,y), row by row. */
 void PsxVram_Load(int x, int y, int w, int h, const uint16_t* src)
 {

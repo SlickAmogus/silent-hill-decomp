@@ -62,6 +62,8 @@ bool Chara_ModelLoadedCheck(e_CharaId charaId) // 0x80040B74
 /* World-draw census, reset by the [IPD-DRAW] probe each time it logs. Shared
  * with func_80057090 in bodyprog_80055028.c, which owns the submit counters. */
 int g_IpdDbgBufs = 0, g_IpdDbgBranch = 0;
+int g_IpdDbgCalls = 0, g_IpdDbgEarly1 = 0, g_IpdDbgEarly2 = 0, g_IpdDbgQState = 0;
+int g_IpdDbgPvsRun = 0, g_IpdDbgPvsVis = 0;
 int g_IpdDbgSubmit = 0, g_IpdDbgNoField0 = 0;
 #endif
 PACKET D_800BFBF0[2][D_800BFBF0_STRIDE];
@@ -2575,14 +2577,27 @@ void Ipd_ChunkCheckDraw(GsOT* ot, s32 arg1) // 0x80043A24
 
     queueState = Fs_QueueEntryLoadStatusGet(g_Map.globalLm.queueIdx);
 
+#ifdef SH_PC_PORT
+    /* The world draw reached its end only ~100 times in ~1500 frames, so it is
+     * bailing at one of the two gates below on most frames. Count which. */
+    g_IpdDbgCalls++;
+    g_IpdDbgQState = queueState;
+#endif
+
     if (queueState == ChunkLoadState_Unloaded)
     {
+#ifdef SH_PC_PORT
+        g_IpdDbgEarly1++;
+#endif
         return;
     }
 
     if (!(queueState == ChunkLoadState_Invalid ||
           (queueState == ChunkLoadState_Loaded && g_Map.globalLm.lmHdr->isLoaded)))
     {
+#ifdef SH_PC_PORT
+        g_IpdDbgEarly2++;
+#endif
         return;
     }
 
@@ -2774,9 +2789,16 @@ void Ipd_ChunkCheckDraw(GsOT* ot, s32 arg1) // 0x80043A24
                    (int)g_Map.cellX, (int)g_Map.cellZ, g_Map.mapTag);
             /* The cell is derived from the player position, so a garbage cell is
              * only ever a symptom -- print the position it came from. */
-            SH_DBG("[IPD-DRAW]   branch=%d bufs=%d submit=%d noField0=%d",
-                   g_IpdDbgBranch, g_IpdDbgBufs, g_IpdDbgSubmit, g_IpdDbgNoField0);
+            SH_DBG("[IPD-DRAW]   branch=%d bufs=%d submit=%d noField0=%d | calls=%d early1=%d early2=%d qState=%d",
+                   g_IpdDbgBranch, g_IpdDbgBufs, g_IpdDbgSubmit, g_IpdDbgNoField0,
+                   g_IpdDbgCalls, g_IpdDbgEarly1, g_IpdDbgEarly2, g_IpdDbgQState);
+            { extern int g_DrawerA, g_DrawerB;
+              SH_DBG("[IPD-DRAW]   pvsRun=%d pvsVisible=%d | meshDraw=%d altDraw=%d",
+                     g_IpdDbgPvsRun, g_IpdDbgPvsVis, g_DrawerA, g_DrawerB);
+              g_DrawerA = g_DrawerB = 0; }
+            g_IpdDbgPvsRun = g_IpdDbgPvsVis = 0;
             g_IpdDbgBufs = g_IpdDbgSubmit = g_IpdDbgNoField0 = 0;
+            g_IpdDbgCalls = g_IpdDbgEarly1 = g_IpdDbgEarly2 = 0;
             SH_DBG("[IPD-DRAW]   playerPos=(%d,%d,%d) raw=(%08x,%08x) mapPos=(%d,%d)",
                    (int)g_SysWork.playerWork.player.position.vx,
                    (int)g_SysWork.playerWork.player.position.vy,
@@ -3218,12 +3240,28 @@ void Ipd_ChunkDraw(s_IpdHeader* ipdHdr, q19_12 posX, q19_12 posZ, GsOT* ot, bool
 #endif
     {
     temp_fp = &ipdHdr->textureCount + (subcellZ * 10) + (subcellX * 2);
+#ifdef SH_PC_PORT
+    /* The exterior PVS picks a [start,count) run out of modelOrderList for the
+     * player's subcell. Only ~3 model instances per frame reach the draw, so
+     * either the run is short or the per-buffer visibility test rejects it. */
+    {
+        extern int g_MeshDbgBudget, g_IpdDbgPvsRun, g_IpdDbgPvsVis;
+        g_IpdDbgPvsRun += temp_fp[1];
+        if (g_MeshDbgBudget > 0 && g_GameWork.gameState == GameState_InGame)
+            SH_DBG("[PVS] sub=(%d,%d) start=%d count=%d bufs=%d orderCnt=%d",
+                   (int)subcellX, (int)subcellZ, (int)temp_fp[0], (int)temp_fp[1],
+                   (int)ipdHdr->modelBufferCount, (int)ipdHdr->modelOrderCount);
+    }
+#endif
     for (i = temp_fp[0]; i < (temp_fp[1] + temp_fp[0]); i++)
     {
         ipdModelBuf = &ipdHdr->modelBuffers[ipdHdr->modelOrderList[i]];
 
         if (Gfx_ChunkSubcellVisibleCheck(ipdModelBuf, geomX - cellBoundX, geomZ - cellBoundZ, cellBoundX, cellBoundZ))
         {
+#ifdef SH_PC_PORT
+            { extern int g_IpdDbgPvsVis; g_IpdDbgPvsVis++; }
+#endif
             for (curBufC = ipdModelBuf->modelInstances; curBufC < &ipdModelBuf->modelInstances[ipdModelBuf->modelInstanceCount]; curBufC++)
             {
                 modelInfo.modelHdr = curBufC->modelHdr;
