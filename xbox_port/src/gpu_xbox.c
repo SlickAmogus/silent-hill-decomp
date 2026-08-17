@@ -137,6 +137,24 @@ static unsigned           s_primCount;    /* prims that reached the emit path */
 /* Timed wrapper around the texture-cache lookup. It is called PER PRIMITIVE and
  * can trigger a 256KB decode, so it is the first thing to rule in or out when
  * accounting for the half of drawMs that is not GPU submission. */
+/* Does the BACKEND consume an 8-bit index page + palette?
+ *
+ * The paletted cache is preferred below because it is far cheaper: one 64KB
+ * index page per tpage shared by every CLUT, instead of a 256KB ARGB decode per
+ * (tpage,clut) pair. But it is an NV2A feature -- a palette register plus a
+ * swizzled index page -- and a backend without it has nowhere to put the
+ * palette. GpuNv2a_BindPaletted is then a no-op, and because the bind cannot
+ * report failure the prim simply keeps whatever texture was bound before it.
+ *
+ * On PS3 that meant EVERY 4/8-bit page (i.e. essentially all of them) silently
+ * failed to bind: texbind counted 81 per frame while Ps3Rsx_BindTexture was
+ * never once reached, and every model drew in flat vertex-lit grey. The
+ * decision has to be made HERE, at lookup time, because by bind time the ARGB
+ * page has not been decoded.
+ *
+ * Default 1 (NV2A/Xbox). A backend without the feature clears it at init. */
+int g_GpuPalettedSupported = 1;
+
 /* Palette for the page TexLookup just returned (0 = ARGB page, no palette). */
 static const void* s_pendingPal;
 
@@ -186,7 +204,9 @@ static inline unsigned int* TexLookup(int tpage, int clut)
              * pre-decoded images) get a look. */
             {
                 const void* pal = 0;
-                unsigned int* res = (unsigned int*)PsxVram_GetPaletted(tpage, clut, &pal);
+                unsigned int* res = g_GpuPalettedSupported
+                                  ? (unsigned int*)PsxVram_GetPaletted(tpage, clut, &pal)
+                                  : 0;
                 if (res) {
                     s_pendingPal  = pal;
                     s_pendingTexW = 256;
@@ -220,7 +240,7 @@ static inline unsigned int* TexLookup(int tpage, int clut)
     /* Prefer the paletted cache: one 64KB index page per tpage, shared by every
      * CLUT. Falls back to the ARGB cache for 16-bit direct pages (not
      * palettizable) or if its allocation failed. */
-    r = (unsigned int*)PsxVram_GetPaletted(tpage, clut, &pal);
+    r = g_GpuPalettedSupported ? (unsigned int*)PsxVram_GetPaletted(tpage, clut, &pal) : 0;
     if (!r) {
         pal = 0;
         r   = PsxVram_GetTexture(tpage, clut);

@@ -89,6 +89,10 @@ unsigned long long g_Nv2aDrawCycles;
 void GpuNv2a_Init(void)
 {
     s_frame = 0;
+    /* No palette register on the RSX, so the shared texture lookup must decode
+     * to ARGB instead of handing us an index page we cannot bind. See the long
+     * note on this flag in gpu_xbox.c. */
+    { extern int g_GpuPalettedSupported; g_GpuPalettedSupported = 0; }
     if (Ps3Rsx_Init()) {
         ShVertex* p = (ShVertex*)Ps3Rsx_VertexPool(GPU_POOL_VERTS * sizeof(ShVertex),
                                                    sizeof(ShVertex));
