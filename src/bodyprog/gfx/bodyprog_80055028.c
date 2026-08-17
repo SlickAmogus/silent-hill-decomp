@@ -1715,12 +1715,19 @@ void Gfx_FogOverlayQuadDraw(s16 arg0, s16 arg1, s16 arg2, s16 arg3, s32 arg4, s3
         poly           = (POLY_G4*)(packet + 0xC);
         GsOUT_PACKET_P = (PACKET*)poly;
 
-        *(u32*)&poly->r0 =
-        *(u32*)&poly->r1 =
-        *(u32*)&poly->r2 =
-        *(u32*)&poly->r3 = Q12_MULT(g_WorldEnvWork.fog.color.r, var_s0)       +
-                          (Q12_MULT(g_WorldEnvWork.fog.color.g, var_s0) << 8) +
-                          (Q12_MULT(g_WorldEnvWork.fog.color.b, var_s0) << 16);
+        /* The r0 quartet is declared MSB-first on big-endian, so a raw word
+         * store through &r0 lands three of its bytes in x0/y0 and leaves g0/b0
+         * stale -- this fog quad came out r=0 g=255 b=255, the flat teal that
+         * covered the PS3 screen. SetPolyG4 below re-stamps `code`. */
+        {
+            SH_PACK_U32 _fog = Q12_MULT(g_WorldEnvWork.fog.color.r, var_s0)         +
+                              (Q12_MULT(g_WorldEnvWork.fog.color.g, var_s0) << 8)   +
+                              (Q12_MULT(g_WorldEnvWork.fog.color.b, var_s0) << 16);
+            PSX_ST_RGBC(poly, _fog);
+            PSX_ST_RGB(poly, r1, _fog);
+            PSX_ST_RGB(poly, r2, _fog);
+            PSX_ST_RGB(poly, r3, _fog);
+        }
 
         SetPolyG4(poly);
 
@@ -2654,6 +2661,35 @@ void Gfx_MeshDraw(s_MeshHeader* meshHdr, s_GteScratchData* scratchData, GsOT_TAG
                         gte_ldrgb(&scratchData->field_380.s_0.field_8);
                         gte_dpcl();
                         PSX_ST_RGBC(poly3, MFC2(22));
+#ifdef SH_PC_PORT
+                        /* Red comes out 0 for every polygon while green and
+                         * blue are fine (the whole scene is teal). Print the
+                         * CVECTOR going in and the word coming out to say
+                         * whether the channel dies in the source or the GTE. */
+                        {
+                            extern int g_MeshDbgBudget;
+                            if (g_MeshDbgBudget > 0 && g_GameWork.gameState == GameState_InGame)
+                            {
+                                const u8* _c = (const u8*)&scratchData->field_380.s_0.field_8;
+                                SH_DBG("[DPCL] in=%02x %02x %02x %02x out=%08x r0=%d g0=%d b0=%d",
+                                       _c[0], _c[1], _c[2], _c[3], (unsigned)MFC2(22),
+                                       (int)poly3->r0, (int)poly3->g0, (int)poly3->b0);
+                                /* out is almost exactly in/16, so one of the two
+                                 * GTE light inputs is 16x low. IR1..3 come from
+                                 * field_2B8 (per-vertex, <<5) and IR0 from
+                                 * field_252 (<<4); print both with their indices
+                                 * and the count that fills field_2B8. */
+                                SH_DBG("[DPCL] i15=%d f2B8=%d (IR=%d) i11=%d f252=%d (dp=%d) unkCnt=%d vtx=%d",
+                                       (int)scratchData->field_380.s_0.field_15,
+                                       (int)scratchData->field_2B8[scratchData->field_380.s_0.field_15],
+                                       (int)(scratchData->field_2B8[scratchData->field_380.s_0.field_15] << 5),
+                                       (int)scratchData->field_380.s_0.field_11,
+                                       (int)scratchData->field_252[scratchData->field_380.s_0.field_11],
+                                       (int)(scratchData->field_252[scratchData->field_380.s_0.field_11] << 4),
+                                       (int)meshHdr->unkCount_3, (int)meshHdr->vertexCount);
+                            }
+                        }
+#endif
 
                         var_t3  = 0x1000 - scratchData->field_252[scratchData->field_380.s_0.field_11] * 16;
                         var_t3 -= scratchData->field_380.s_0.field_4;
@@ -3548,7 +3584,7 @@ __block19CC:
                 scratchData->field_380.s_0.field_12, scratchData->field_380.s_0.field_13);
 #endif
 
-            *(s32*)&poly4->r0 = *(s32*)&scratchData->field_380.s_0.field_8;
+            PSX_ST_RGBC(poly4, PSX_LD_RGBC(&scratchData->field_380.s_0.field_8));
 
             PSX_ST_UV(poly4, u0, (SH_PACK_U32)prim->field_0 | ((SH_PACK_U32)prim->field_2 << 16));
             PSX_ST_UV(poly4, u1, (SH_PACK_U32)prim->field_4 | ((SH_PACK_U32)(prim->field_6.flags & 0xFF) << 16));
@@ -4281,13 +4317,13 @@ void func_8005AC50(s_MeshHeader* meshHdr, s_GteScratchData2* scratchData, GsOT_T
 
             if (var_a3 != 0)
             {
-                *(s32*)&poly.gt3->r0 = *(s32*)&scratchData->field_21C[scratchData->u.s_1.field_4];
+                PSX_ST_RGBC(poly.gt3, PSX_LD_RGBC(&scratchData->field_21C[scratchData->u.s_1.field_4]));
                 *(s32*)&poly.gt3->r1 = *(s32*)&scratchData->field_21C[scratchData->u.s_1.field_5];
                 *(s32*)&poly.gt3->r2 = *(s32*)&scratchData->field_21C[scratchData->u.s_1.field_6];
             }
             else
             {
-                *(s32*)&poly.gt3->r0 = *(s32*)&poly.gt3->r1 = *(s32*)&poly.gt3->r2 = *(s32*)&scratchData->field_3D8;
+                { SH_PACK_U32 _c = PSX_LD_RGBC(&scratchData->field_3D8); PSX_ST_RGBC(poly.gt3, _c); PSX_ST_RGB(poly.gt3, r1, _c); PSX_ST_RGB(poly.gt3, r2, _c); }
             }
 
             poly.gt3->code = ((prim->field_6.flags >> 15) * 2) | 0x34;
@@ -4381,14 +4417,14 @@ void func_8005AC50(s_MeshHeader* meshHdr, s_GteScratchData2* scratchData, GsOT_T
 
             if (var_a3 != 0)
             {
-                *(s32*)&poly.gt4->r0 = *(s32*)&scratchData->field_21C[scratchData->u.s_1.field_4];
+                PSX_ST_RGBC(poly.gt4, PSX_LD_RGBC(&scratchData->field_21C[scratchData->u.s_1.field_4]));
                 *(s32*)&poly.gt4->r1 = *(s32*)&scratchData->field_21C[scratchData->u.s_1.field_5];
                 *(s32*)&poly.gt4->r2 = *(s32*)&scratchData->field_21C[scratchData->u.s_1.field_6];
                 *(s32*)&poly.gt4->r3 = *(s32*)&scratchData->field_21C[scratchData->u.s_1.field_7];
             }
             else
             {
-                *(s32*)&poly.gt4->r0 = *(s32*)&poly.gt4->r1 = *(s32*)&poly.gt4->r2 = *(s32*)&poly.gt4->r3 = *(s32*)&scratchData->field_3D8;
+                { SH_PACK_U32 _c = PSX_LD_RGBC(&scratchData->field_3D8); PSX_ST_RGBC(poly.gt4, _c); PSX_ST_RGB(poly.gt4, r1, _c); PSX_ST_RGB(poly.gt4, r2, _c); PSX_ST_RGB(poly.gt4, r3, _c); }
             }
 
             poly.gt4->code = ((prim->field_6.flags >> 15) * 2) | 0x3C;
@@ -4961,7 +4997,7 @@ void Gfx_BillboardDraw(s32 arg0, q19_12 posX, q19_12 posY, q19_12 posZ, GsOT* ot
             s32 clut  = 0x8C;
             temp_lo_2 = Q12(sp498) / temp_a0;
 
-            *(s32*)&poly_gt4->r0 = *(s32*)&sp58[0];
+            PSX_ST_RGBC(poly_gt4, PSX_LD_RGBC(&sp58[0]));
             *(s32*)&poly_gt4->r1 = *(s32*)&sp58[1];
             *(s32*)&poly_gt4->r2 = *(s32*)&sp58[2];
             temp_a0              = *(s32*)&sp58[3];
@@ -5034,7 +5070,7 @@ void Gfx_BillboardDraw(s32 arg0, q19_12 posX, q19_12 posY, q19_12 posZ, GsOT* ot
                 gte_dpcs();
                 gte_strgb((CVECTOR*)&poly_g4->r0);
 
-                *(s32*)&poly_g4->r1 = *(s32*)&poly_g4->r2 = *(s32*)&poly_g4->r3 = *(s32*)&poly_g4->r0;
+                { SH_PACK_U32 _c = ((SH_PACK_U32)poly_g4->r0) | ((SH_PACK_U32)poly_g4->g0 << 8) | ((SH_PACK_U32)poly_g4->b0 << 16); PSX_ST_RGB(poly_g4, r1, _c); PSX_ST_RGB(poly_g4, r2, _c); PSX_ST_RGB(poly_g4, r3, _c); }
 
                 *(s32*)&poly_g4->x0 = *(s32*)&poly_gt4->x0;
                 *(s32*)&poly_g4->x1 = *(s32*)&poly_gt4->x1;

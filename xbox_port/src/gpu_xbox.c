@@ -100,6 +100,11 @@ static int s_cnLines = 0, s_cnUnk = 0;    /* line prims / unknown-code skips */
 static int s_cnType[16];                  /* prims per code>>4 (see [PTYPE]) */
 static unsigned char s_cnCodeSeen[256];   /* which exact codes the walk saw     */
 static int s_cnOversized = 0;             /* polys PolyOversized threw away     */
+/* Vertex-colour census. "Everything renders black" is invisible to every other
+ * counter here -- prims, binds and bboxes all look healthy while the GTE hands
+ * back zeroed colours -- so accumulate what the polys are actually tinted. */
+static unsigned s_cnRgbSum[3];
+static int      s_cnRgbN, s_cnRgbMaxC[3];
 static int s_bbMinX = 99999, s_bbMaxX = -99999, s_bbMinY = 99999, s_bbMaxY = -99999;
 static int s_unkLogged = 0;               /* [PRIM?] one-shot budget per boot */
 
@@ -820,6 +825,11 @@ static int ProcessPoly(P_TAG* tag)
         POLY_GT4* p4 = (POLY_GT4*)tag;
         POLY_GT3* p3 = (POLY_GT3*)tag;
         s_cnGt++;
+        s_cnRgbSum[0] += p4->r0; s_cnRgbSum[1] += p4->g0; s_cnRgbSum[2] += p4->b0;
+        s_cnRgbN++;
+        if (p4->r0 > s_cnRgbMaxC[0]) s_cnRgbMaxC[0] = p4->r0;
+        if (p4->g0 > s_cnRgbMaxC[1]) s_cnRgbMaxC[1] = p4->g0;
+        if (p4->b0 > s_cnRgbMaxC[2]) s_cnRgbMaxC[2] = p4->b0;
         if (quad) {
             s_curTpage = blendTpage = p4->tpage;
             {
@@ -1298,6 +1308,14 @@ void DrawOTag(u_long* p)
                    s_bbMinX, s_bbMaxX, s_bbMinY, s_bbMaxY);
             SH_DBG("[FOGPAD] gt=%d fogged=%d padMin=%d padMax=%d",
                    s_cnGt, s_cnFogged, s_cnPadMin > 128 ? -1 : s_cnPadMin, s_cnPadMax);
+            SH_DBG("[RGB] n=%d avg=%d,%d,%d max=%d,%d,%d", s_cnRgbN,
+                   s_cnRgbN ? (int)(s_cnRgbSum[0] / (unsigned)s_cnRgbN) : -1,
+                   s_cnRgbN ? (int)(s_cnRgbSum[1] / (unsigned)s_cnRgbN) : -1,
+                   s_cnRgbN ? (int)(s_cnRgbSum[2] / (unsigned)s_cnRgbN) : -1,
+                   s_cnRgbMaxC[0], s_cnRgbMaxC[1], s_cnRgbMaxC[2]);
+            s_cnRgbSum[0] = s_cnRgbSum[1] = s_cnRgbSum[2] = 0;
+            s_cnRgbN = 0;
+            s_cnRgbMaxC[0] = s_cnRgbMaxC[1] = s_cnRgbMaxC[2] = 0;
             SH_DBG("[ABR] avg=%d add=%d sub=%d q=%d lines=%d unk=%d",
                    s_cnAbr[0], s_cnAbr[1], s_cnAbr[2], s_cnAbr[3], s_cnLines, s_cnUnk);
             /* Which code group the walk actually saw. prims >> nodes means the

@@ -8,7 +8,8 @@
  * Override all affected macros to match PSX value-passing behavior. */
 
 #undef gte_lddp
-#define gte_lddp( r0 ) { uint _v = (uint)(r0); MTC2(_v, 8); }
+/* IR0 is 16-bit and read through PAIR.sw.l -- see GTE_MT16 in inline_c.h. */
+#define gte_lddp( r0 ) { uint _v = GTE_MT16(r0); MTC2(_v, 8); }
 
 #undef gte_ldsxy0
 #define gte_ldsxy0( r0 ) { MTC2((uint)(r0), 12); }
