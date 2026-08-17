@@ -421,8 +421,10 @@ void vbSetRefView(VbRVIEW* rview) // 0x800498D8
     coord.coord.t[2] = rview->vp.vz;
 #ifdef SH_PC_PORT
     {
-        extern int g_MeshDbgBudget;
-        if (g_MeshDbgBudget > 0)
+        /* Periodic, FOREVER: every budgeted sample landed during boot, where vp
+         * is legitimately zero. The steady state is what matters. */
+        static unsigned s_rvTick;
+        if ((++s_rvTick % 30) == 0)
             SH_DBG("[REFVIEW] cam.coord=[%d %d %d][%d %d %d] super=%p vp=(%d,%d,%d)",
                    (int)coord.coord.m[0][0], (int)coord.coord.m[0][1], (int)coord.coord.m[0][2],
                    (int)coord.coord.m[1][0], (int)coord.coord.m[1][1], (int)coord.coord.m[1][2],
