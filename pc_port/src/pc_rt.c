@@ -82,7 +82,7 @@ void Pc_Rt_MaterialsLoad(void)
     if (f == NULL)
     {
         /* The sewer water: the one surface the game itself treats as water. */
-        Rt_MaterialAdd("DWAVE", 0.9f, -1.0f);
+        Rt_MaterialAdd("DWAVE", 0.9f, 0.34f);
         SH_DBG("[RT] gamedata/rt_materials.txt not found, using the built-in list (%d)", s_materialCount);
         return;
     }
