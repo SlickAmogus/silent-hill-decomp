@@ -156,6 +156,11 @@ int Pc_ModernShader_SkinLit(void)
     "\t\t} else {\n" \
     "\t\t\tfragColor *= v_color;\n" \
     "\t\t}\n"
+/* The flame (u_flashlightOn 2) lights by its own normal: the skinned one here. */
+#define PC_SKIN_FLAME_AT "\t\t\t\t\tif (dot(ptN, flP) > 0.0) ptN = -ptN;\n"
+#define PC_SKIN_FLAME \
+    "\t\t\t\t\tif (dot(ptN, flP) > 0.0) ptN = -ptN;\n" \
+    "\t\t\t\t\tif (u_skinLit > 0) ptN = skN;\n"
 #define PC_SKIN_BEAM_AT "\t\t\t\t\tif (dot(N, flP) > 0.0) N = -N;\n"
 #define PC_SKIN_BEAM \
     "\t\t\t\t\tif (dot(N, flP) > 0.0) N = -N;\n" \
@@ -234,6 +239,7 @@ static char* BuildModernSource(const char* source, TexFormat format)
         { PC_SKIN_UNIFORMS_AT, PC_SKIN_UNIFORMS },
         { PC_SKIN_SHADE_AT, PC_SKIN_SHADE },
         { PC_SKIN_BEAM_AT, PC_SKIN_BEAM },
+        { PC_SKIN_FLAME_AT, PC_SKIN_FLAME },
         { PC_SKIN_BEAMSPEC_AT, PC_SKIN_BEAMSPEC },
         { PC_SKIN_EMISSIVE_AT, PC_SKIN_EMISSIVE },
     };

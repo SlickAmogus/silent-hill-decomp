@@ -291,6 +291,7 @@ typedef struct
     s32     vol;
     q19_12  falloff;
     s8      pitch;
+    q19_12  farDist; /* the furthest the player has been since the caller last wrote */
 } s_PcSfxSustain;
 
 static s_PcSfxSustain s_pcSustain[PC_SFX_SUSTAIN_MAX];
@@ -327,6 +328,7 @@ static void Pc_SfxSustainRecord(e_SfxId sfxId, VECTOR3* pos, s32 vol, q19_12 fal
     s_pcSustain[i].vol     = vol;
     s_pcSustain[i].falloff = falloff;
     s_pcSustain[i].pitch   = pitch;
+    s_pcSustain[i].farDist = 0;
 }
 
 /* Once per frame, after the map/event code has had its chance to update. */
@@ -349,7 +351,27 @@ void Pc_3dAudio_SustainPositionalLoops(void)
 
         if (!s_pcSustain[i].fresh)
         {
-            func_8005DE0C((e_SfxId)s_pcSustain[i].sfxId, &s_pcSustain[i].pos,
+            /* A loop its caller has let go of only fades. The alley winds back
+             * past the wheelchair behind a wall, inside its 8 units, and the
+             * squeak came back there and again further on; on hardware it
+             * could not, since nothing was updating it. So it is heard from
+             * the furthest point the player has reached, in its real
+             * direction, until its caller takes it up again. */
+            const VECTOR3* pp = &g_SysWork.playerWork.player.position;
+            VECTOR3        heard = s_pcSustain[i].pos;
+            q19_12         dist  = Math_Vector3MagCalc(pp->vx - heard.vx, pp->vy - heard.vy, pp->vz - heard.vz);
+
+            if (dist > s_pcSustain[i].farDist)
+            {
+                s_pcSustain[i].farDist = dist;
+            }
+            else if (dist > 0)
+            {
+                heard.vx = pp->vx + (q19_12)(((s64)(heard.vx - pp->vx) * s_pcSustain[i].farDist) / dist);
+                heard.vy = pp->vy + (q19_12)(((s64)(heard.vy - pp->vy) * s_pcSustain[i].farDist) / dist);
+                heard.vz = pp->vz + (q19_12)(((s64)(heard.vz - pp->vz) * s_pcSustain[i].farDist) / dist);
+            }
+            func_8005DE0C((e_SfxId)s_pcSustain[i].sfxId, &heard,
                           s_pcSustain[i].vol, s_pcSustain[i].falloff, s_pcSustain[i].pitch);
         }
         s_pcSustain[i].fresh = 0;
