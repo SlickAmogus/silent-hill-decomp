@@ -642,6 +642,11 @@ void Pc_Rt_FrameUpdate(void)
 
     /* Asked only by a ray-traced frame. */
     g_PsyX_RtPoolTexture = HiresOverride_PoolSlotPeek;
+    {
+        extern int Pc_SkinChara_RtMesh(unsigned handle, const void** verts, int* vertCount, const unsigned** indices,
+                                       int* indexCount, unsigned* glTexture);
+        g_PsyX_RtSkinMesh = Pc_SkinChara_RtMesh;
+    }
 
     if (!g_PsyX_UseRtReflections)
     {
