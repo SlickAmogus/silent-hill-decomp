@@ -331,7 +331,9 @@ void Pc_ControlStyleUpdate(void)
      * not the 3D camera, regardless of the active camera mode). */
     {
         extern int Pc_MouseCursor_PuzzleActive(void);
-        wantCapture = ((g_DebugThirdPersonCam || g_DebugCamEnabled) && inGameplay && !Pc_MouseCursor_PuzzleActive());
+        extern int Pc_LocMarker_WantsCursor(void);
+        wantCapture = ((g_DebugThirdPersonCam || g_DebugCamEnabled) && inGameplay && !Pc_MouseCursor_PuzzleActive() &&
+                       !Pc_LocMarker_WantsCursor());
     }
     if ((SDL_GetRelativeMouseMode() == SDL_TRUE) != (wantCapture != 0))
     {

@@ -568,6 +568,8 @@ static const char* const HELP_LINES[] = {
     " infammo [0|1]  fire without spending ammo (no reloads)",
     " notarget [0|1]  enemies ignore Harry",
     " freecam [0|1]  free camera (mouse look, WASD, Space/C)",
+    " locationmarker free camera + pointer: click logs the surface",
+    " rtreflections [0|1]  ray-traced reflections (rtmaterials)",
     " collvis [0|1]  collision visualizer panel",
     " fastforward [0|1] / ff   speed the game up",
     " wireframe [0|1] / notex [0|1]   render debug",
@@ -1844,6 +1846,32 @@ void Pc_ConsoleExec(const char* line)
         Pc_FreeCam_Set(on);
         cprintf("free camera %s%s", g_DebugCamEnabled ? "ON" : "OFF",
                 g_DebugCamEnabled ? " - mouse look, WASD, Space/C, Shift fast" : "");
+    } else if (strcmp(cmd, "LOCATIONMARKER") == 0) {
+        /* Free camera with a mouse pointer; a left click logs the surface
+         * under it ([LOCMARK] block in the log). */
+        extern int  g_PcLocationMarker;
+        extern void Pc_LocMarker_Set(int on);
+        Pc_LocMarker_Set((arg[0] == '1') ? 1 : (arg[0] == '0') ? 0 : !g_PcLocationMarker);
+        cprintf("location marker %s%s", g_PcLocationMarker ? "ON" : "OFF",
+                g_PcLocationMarker ? " - close the console, left click logs, hold right mouse to look" : "");
+    } else if (strcmp(cmd, "RTREFLECTIONS") == 0) {
+        extern int g_PsyX_UseRtReflections;
+        extern const char* GR_RtShadowStatus(void);
+        extern int Pc_Rt_MaterialCount(void);
+        if (arg[0]) {
+            g_PcConfig.rtReflections = g_PsyX_UseRtReflections = atoi(arg) ? 1 : 0;
+            PcConfig_SaveKeyValue("rt_reflections", g_PsyX_UseRtReflections ? "1" : "0");
+        }
+        cprintf("ray-traced reflections: %s (%s); %d materials in rt_materials.txt",
+                g_PsyX_UseRtReflections ? "on" : "off", GR_RtShadowStatus(), Pc_Rt_MaterialCount());
+    } else if (strcmp(cmd, "RTMATERIALS") == 0) {
+        /* Re-read gamedata/rt_materials.txt without restarting. */
+        extern void Pc_Rt_MaterialsLoad(void);
+        extern int  Pc_Rt_MaterialCount(void);
+        extern void Pc_Rt_LogTextures(void);
+        Pc_Rt_MaterialsLoad();
+        Pc_Rt_LogTextures();
+        cprintf("reflective materials reloaded: %d (this map's textures are listed in the log)", Pc_Rt_MaterialCount());
     } else if (strcmp(cmd, "COLLVIS") == 0) {
         extern int g_CollVisEnabled;
         g_CollVisEnabled = (arg[0] == '1') ? 1 : (arg[0] == '0') ? 0 : !g_CollVisEnabled;

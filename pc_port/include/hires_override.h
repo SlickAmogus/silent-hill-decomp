@@ -168,6 +168,11 @@ void HiresOverride_CharaPoolSlotReset(int slotId);
 
 /* Pre-decoded RGBA variants (DuckStation texture-pack composites). The rect
  * form replaces in place when an identical key is re-registered. */
+/* Mean colour of the pool texture a prim clut word selects (r | g << 8 |
+ * b << 16, alpha byte set), or 0 when the word is not a pool slot or the
+ * texture came in a form with no pixels to average (a BC7 pack file). */
+unsigned HiresOverride_PoolSlotAverage(int clutWord);
+
 int  HiresOverride_PoolSlotRegisterRGBA(int slotId, int row,
                                         const unsigned char* rgba, int w, int h,
                                         int nativePixelW, int nativePixelH);

@@ -320,6 +320,7 @@ typedef struct {
     int anisoLevel;          /* max anisotropic taps, 1..16 (config key: aniso_level); default 8 */
     int shadowMapSize;       /* flashlight shadow-map resolution, 256..8192 (config key: shadow_resolution); default 1024 */
     int rtShadows;           /* 1 = ray-traced flashlight shadows in place of the shadow map, where the renderer and GPU can (config key: rt_shadows); default 0 */
+    int rtReflections;       /* 1 = ray-traced reflections on the surfaces gamedata/rt_materials.txt names (config key: rt_reflections); default 0 */
     int rtShadowSamples;     /* shadow rays per pixel, 1..16 (config key: rt_shadow_samples); default 4 */
     float rtShadowSoftness;  /* flashlight lens radius the shadow rays sample, view units; 0 = hard shadows (config key: rt_shadow_softness); default 10 */
     int minimapCorner;       /* minimap screen corner: 0 = top-left, 1 = top-right, 2 = bottom-left, 3 = bottom-right (config key: minimap_corner); default 0 */

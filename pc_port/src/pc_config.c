@@ -126,6 +126,7 @@ s_PcConfig g_PcConfig = {
     .anisoLevel              = 8,
     .shadowMapSize           = 1024,
     .rtShadows               = 0,
+    .rtReflections           = 0,
     .rtShadowSamples         = 4,
     .rtShadowSoftness        = 10.0f,
     .minimapCorner           = 0, /* top-left */
@@ -1420,6 +1421,10 @@ else if (strcmp(key, "enable_plugins") == 0)
         else if (strcmp(key, "rt_shadows") == 0)
         {
             g_PcConfig.rtShadows = atoi(value) ? 1 : 0;
+        }
+        else if (strcmp(key, "rt_reflections") == 0)
+        {
+            g_PcConfig.rtReflections = atoi(value) ? 1 : 0;
         }
         else if (strcmp(key, "rt_shadow_samples") == 0)
         {

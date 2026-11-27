@@ -1474,6 +1474,11 @@ int main(int argc, char* argv[])
             g_PsyX_ShadowMapSize = g_PcConfig.shadowMapSize;
         }
         g_PsyX_UseRtShadows     = g_PcConfig.rtShadows;
+        g_PsyX_UseRtReflections = g_PcConfig.rtReflections;
+        {
+            extern void Pc_Rt_MaterialsLoad(void);
+            Pc_Rt_MaterialsLoad();
+        }
         g_PsyX_RtShadowSamples  = g_PcConfig.rtShadowSamples;
         g_PsyX_RtShadowSoftness = g_PcConfig.rtShadowSoftness;
         g_PsyX_FlashlightIntensityFps = g_PcConfig.flashlightIntensityFps;

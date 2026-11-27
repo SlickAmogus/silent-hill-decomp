@@ -1,0 +1,566 @@
+/* Game side of the ray tracer: reflective materials and the static world.
+ *
+ * The renderer only ever sees the triangles a frame draws. A reflection needs
+ * what is beside and behind the camera too, so the loaded map cells are walked
+ * here, camera or no camera, and handed over in world space. That set changes
+ * when a cell streams in or out, not per frame. */
+
+#include "game.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "bodyprog/bodyprog.h"
+#include "bodyprog/map/terrain.h"
+#include "bodyprog/gfx/world.h"
+#include "bodyprog/view/vw_calc.h"
+#include "bodyprog/view/vw_system.h"
+
+#include <PsyX/PsyX_public.h>
+#include <PsyX/PsyX_rt.h>
+
+#include "hires_override.h"
+#include "pc_config.h"
+#include "pc_decals.h"
+#include "pc_rt.h"
+#include "pc_wide_lm.h"
+#include "sh_log.h"
+
+extern s_MapTerrain g_Map;
+
+#define RT_MATERIAL_MAX 64
+#define RT_WORLD_MAX    (1 << 18)
+
+typedef struct
+{
+    char  name[9];
+    float strength;
+} s_RtMaterial;
+
+static s_RtMaterial s_materials[RT_MATERIAL_MAX];
+static int          s_materialCount = 0;
+
+static void Rt_MaterialAdd(const char* name, float strength)
+{
+    s_RtMaterial* m;
+    int           i;
+
+    if (s_materialCount >= RT_MATERIAL_MAX || name[0] == '\0')
+    {
+        return;
+    }
+    m = &s_materials[s_materialCount++];
+    memset(m->name, 0, sizeof(m->name));
+    for (i = 0; i < 8 && name[i] != '\0'; i++)
+    {
+        m->name[i] = (name[i] >= 'a' && name[i] <= 'z') ? (char)(name[i] - 32) : name[i];
+    }
+    m->strength = (strength < 0.0f) ? 0.0f : ((strength > 1.0f) ? 1.0f : strength);
+}
+
+void Pc_Rt_MaterialsLoad(void)
+{
+    FILE* f = fopen("gamedata/rt_materials.txt", "r");
+    char  line[160];
+
+    s_materialCount = 0;
+    if (f == NULL)
+    {
+        /* The sewer water: the one surface the game itself treats as water. */
+        Rt_MaterialAdd("DWAVE", 0.6f);
+        SH_DBG("[RT] gamedata/rt_materials.txt not found, using the built-in list (%d)", s_materialCount);
+        return;
+    }
+    while (fgets(line, sizeof(line), f) != NULL)
+    {
+        char  name[32];
+        float strength = 0.5f;
+
+        if (line[0] == '#' || sscanf(line, "%31s %f", name, &strength) < 1 || name[0] == '#')
+        {
+            continue;
+        }
+        Rt_MaterialAdd(name, strength);
+    }
+    fclose(f);
+    SH_DBG("[RT] %d reflective materials from gamedata/rt_materials.txt", s_materialCount);
+}
+
+int Pc_Rt_MaterialCount(void)
+{
+    return s_materialCount;
+}
+
+static const s_RtMaterial* Rt_MaterialFind(const u_Filename* name)
+{
+    int i;
+
+    for (i = 0; i < s_materialCount; i++)
+    {
+        if (strncmp(s_materials[i].name, name->str, 8) == 0)
+        {
+            return &s_materials[i];
+        }
+    }
+    return NULL;
+}
+
+/* A prim's clut word is (clutY << 6) | (clutX >> 4), plus 64 per palette row
+ * of a multi-row TIM (Material_FsImageApply; the virtual pool slots follow the
+ * same shape, hires_override.h). So a slot is its X bits and a run of 16 rows. */
+static int Rt_ClutMatches(const s_Texture* tex, int clutWord)
+{
+    const unsigned word = (unsigned)clutWord & 0xFFFFu;
+    const unsigned row  = (word >> 6) - (unsigned)tex->imageDesc.clutY;
+
+    return (word & 0x3Fu) == (((unsigned)tex->imageDesc.clutX >> 4) & 0x3Fu) && row < 16u;
+}
+
+typedef int (*Rt_TextureFn)(const s_Texture* tex, void* user);
+
+static void Rt_ForEachMapTexture(Rt_TextureFn fn, void* user)
+{
+    const int fullCount = (int)(sizeof(g_Map.chunkTextures.fullPageTextures) / sizeof(g_Map.chunkTextures.fullPageTextures[0]));
+    const int halfCount = (int)(sizeof(g_Map.chunkTextures.halfPageTextures) / sizeof(g_Map.chunkTextures.halfPageTextures[0]));
+    int       i;
+
+    for (i = 0; i < fullCount + halfCount; i++)
+    {
+        const s_Texture* tex = (i < fullCount) ? &g_Map.chunkTextures.fullPageTextures[i]
+                                               : &g_Map.chunkTextures.halfPageTextures[i - fullCount];
+
+        if (tex->refCount > 0 && tex->name.str[0] != '\0' && fn(tex, user))
+        {
+            return;
+        }
+    }
+}
+
+typedef struct
+{
+    int   clutWord;
+    char* out;
+    int   found;
+} s_RtNameQuery;
+
+static int Rt_NameVisit(const s_Texture* tex, void* user)
+{
+    s_RtNameQuery* q = (s_RtNameQuery*)user;
+
+    if (!Rt_ClutMatches(tex, q->clutWord))
+    {
+        return 0;
+    }
+    memcpy(q->out, tex->name.str, 8);
+    q->out[8] = '\0';
+    q->found  = 1;
+    return 1;
+}
+
+static int Rt_IsWater(int page5, int u, int v);
+
+int Pc_Rt_TextureName(int pageWord, int clutWord, int u, int v, char out[9])
+{
+    s_RtNameQuery q;
+
+    out[0] = '\0';
+    if (Rt_IsWater(pageWord & 0x1F, u, v))
+    {
+        strcpy(out, "DWAVE");
+        return 1;
+    }
+    /* A direct-colour prim has no palette; its clut word names nothing. */
+    if (((pageWord >> 5) & 3) >= 2)
+    {
+        return 0;
+    }
+    q.clutWord = clutWord;
+    q.out      = out;
+    q.found    = 0;
+    Rt_ForEachMapTexture(Rt_NameVisit, &q);
+    return q.found;
+}
+
+static int Rt_LogVisit(const s_Texture* tex, void* user)
+{
+    const s_RtMaterial* mat = Rt_MaterialFind(&tex->name);
+
+    (*(int*)user)++;
+    if (mat != NULL)
+    {
+        SH_DBG_ECHO("[RT] map texture %-8.8s  reflective %.2f", tex->name.str, mat->strength);
+    }
+    else
+    {
+        SH_DBG_ECHO("[RT] map texture %-8.8s", tex->name.str);
+    }
+    return 0;
+}
+
+void Pc_Rt_LogTextures(void)
+{
+    int count = 0;
+
+    Rt_ForEachMapTexture(Rt_LogVisit, &count);
+    SH_DBG_ECHO("[RT] %d map textures in memory, %d materials listed in rt_materials.txt", count, s_materialCount);
+}
+
+typedef struct
+{
+    PsyXReflectiveTexture list[RT_MATERIAL_MAX];
+    int                   count;
+} s_RtReflectiveSet;
+
+static int Rt_ReflectiveVisit(const s_Texture* tex, void* user)
+{
+    s_RtReflectiveSet*  set = (s_RtReflectiveSet*)user;
+    const s_RtMaterial* mat = Rt_MaterialFind(&tex->name);
+
+    if (mat != NULL && mat->strength > 0.0f && set->count < RT_MATERIAL_MAX)
+    {
+        memset(&set->list[set->count], 0, sizeof(set->list[0]));
+        set->list[set->count].clutX6   = (unsigned short)(((unsigned)tex->imageDesc.clutX >> 4) & 0x3Fu);
+        set->list[set->count].clutRow0 = (unsigned short)tex->imageDesc.clutY;
+        set->list[set->count].strength = mat->strength;
+        set->count++;
+    }
+    return 0;
+}
+
+/* The sewer water is not a map texture: its surface samples the 32x32 tile
+ * func_8008E5B4 (water.c) animates at VRAM (832,224), as 4-bit texels. The
+ * material file names it DWAVE, after the game's own name for it. */
+#define RT_WATER_PAGE 13 /* 832 / 64 */
+#define RT_WATER_V0   224
+#define RT_WATER_U1   127
+
+static int Rt_MapHasWater(void)
+{
+    return g_SavegamePtr->mapIdx == MapIdx_MAP5_S00 || g_SavegamePtr->mapIdx == MapIdx_MAP6_S03;
+}
+
+static int Rt_IsWater(int page5, int u, int v)
+{
+    return Rt_MapHasWater() && page5 == RT_WATER_PAGE && v >= RT_WATER_V0 && u <= RT_WATER_U1;
+}
+
+static void Rt_WaterAdd(s_RtReflectiveSet* set)
+{
+    static const u_Filename waterName = { "DWAVE" };
+    const s_RtMaterial*     mat       = Rt_MaterialFind(&waterName);
+    PsyXReflectiveTexture*  out;
+
+    if (mat == NULL || mat->strength <= 0.0f || set->count >= RT_MATERIAL_MAX || !Rt_MapHasWater())
+    {
+        return;
+    }
+    out = &set->list[set->count++];
+    memset(out, 0, sizeof(*out));
+    out->strength = mat->strength;
+    out->byPage   = 1;
+    out->page5    = RT_WATER_PAGE;
+    out->uvLo[0]  = 0;
+    out->uvLo[1]  = RT_WATER_V0;
+    out->uvHi[0]  = RT_WATER_U1;
+    out->uvHi[1]  = 255;
+}
+
+/* ---- static world ------------------------------------------------------ */
+
+static float*           s_worldPos    = NULL; /* 9 floats per triangle, relative to s_worldOrigin */
+static PsyXRtWorldPrim* s_worldPrims  = NULL;
+static int              s_worldCount  = 0;
+static unsigned         s_worldHash   = 0;
+static int              s_worldSent   = 0;
+static double           s_worldOrigin[3];
+
+static unsigned Rt_Hash(unsigned h, unsigned v)
+{
+    h ^= v;
+    return h * 16777619u;
+}
+
+/* Everything the built set depends on, cheap enough to ask every frame: which
+ * cells and objects, where, and the texture words baked into their prims (a
+ * re-claimed texture slot rebakes those without moving anything). */
+static unsigned Rt_ModelHash(unsigned h, const s_ModelHeader* modelHdr, const MATRIX* mat)
+{
+    const s_MeshHeader* mesh;
+
+    if (modelHdr == NULL || Pc_WideLm_IsWide(modelHdr) || modelHdr->meshHdrs == NULL)
+    {
+        return h;
+    }
+    h = Rt_Hash(h, (unsigned)(size_t)modelHdr);
+    h = Rt_Hash(h, (unsigned)mat->t[0]);
+    h = Rt_Hash(h, (unsigned)mat->t[1]);
+    h = Rt_Hash(h, (unsigned)mat->t[2]);
+    h = Rt_Hash(h, (unsigned)(unsigned short)mat->m[0][0] | ((unsigned)(unsigned short)mat->m[2][2] << 16));
+    for (mesh = modelHdr->meshHdrs; mesh < &modelHdr->meshHdrs[modelHdr->meshCount]; mesh++)
+    {
+        if (mesh->primitives != NULL && mesh->primitiveCount > 0)
+        {
+            const s_Primitive* first = mesh->primitives;
+            const s_Primitive* last  = &mesh->primitives[mesh->primitiveCount - 1];
+
+            h = Rt_Hash(h, (unsigned)first->field_2 | ((unsigned)first->field_6.flags << 16));
+            h = Rt_Hash(h, (unsigned)last->field_2 | ((unsigned)last->field_6.flags << 16));
+            h = Rt_Hash(h, (unsigned)mesh->primitiveCount);
+        }
+    }
+    return h;
+}
+
+static void Rt_ModelAppend(const s_ModelHeader* modelHdr, const MATRIX* mat)
+{
+    static double wv[256][3];
+    s_MeshHeader* mesh;
+
+    if (modelHdr == NULL || Pc_WideLm_IsWide(modelHdr) || modelHdr->meshHdrs == NULL || modelHdr->meshCount == 0)
+    {
+        return;
+    }
+    for (mesh = modelHdr->meshHdrs; mesh < &modelHdr->meshHdrs[modelHdr->meshCount]; mesh++)
+    {
+        const s_Primitive* prim;
+        int                base = modelHdr->vertexOffset;
+        int                i;
+
+        if (mesh->primitives == NULL || mesh->verticesXy == NULL || mesh->verticesZ == NULL)
+        {
+            continue;
+        }
+        for (i = 0; i < mesh->vertexCount && base + i < 256; i++)
+        {
+            const double lx = (double)mesh->verticesXy[i].vx;
+            const double ly = (double)mesh->verticesXy[i].vy;
+            const double lz = (double)mesh->verticesZ[i];
+            int          k;
+
+            for (k = 0; k < 3; k++)
+            {
+                wv[base + i][k] = (mat->m[k][0] * lx + mat->m[k][1] * ly + mat->m[k][2] * lz) / 4096.0 +
+                                  (double)mat->t[k] - s_worldOrigin[k];
+            }
+        }
+        for (prim = mesh->primitives; prim < &mesh->primitives[mesh->primitiveCount]; prim++)
+        {
+            /* The prim's texture words as the renderer carries them: tpage X/Y
+             * in bits 0-4, colour mode moved down to bits 5-6. */
+            const unsigned tpage  = prim->field_6.bits.field_6_0;
+            const unsigned page   = (tpage & 0x1Fu) | (((tpage >> 7) & 0x3u) << 5);
+            const unsigned blend  = (tpage >> 5) & 0x3u;
+            const unsigned short* uvw[4] = { &prim->field_0, &prim->field_4, &prim->field_8, &prim->field_A };
+            int            vi[4];
+            int            k, t, ok = 1;
+
+            /* Additive and subtractive layers (glows, and the water itself,
+             * whose prims do not carry the transparency bit) are light on a
+             * surface, not a surface a mirror would show. */
+            if ((prim->field_6.bits.isTransparent && blend != 0u) ||
+                Rt_IsWater((int)(tpage & 0x1Fu), prim->field_0 & 0xFF, prim->field_0 >> 8))
+            {
+                continue;
+            }
+            for (k = 0; k < 4; k++)
+            {
+                vi[k] = prim->field_C[k];
+                if (vi[k] == 0xFF)
+                {
+                    vi[k] = prim->field_C[2];
+                }
+                if (vi[k] < base || vi[k] >= base + mesh->vertexCount)
+                {
+                    ok = 0;
+                }
+            }
+            if (!ok)
+            {
+                continue;
+            }
+            for (t = 0; t < ((vi[3] != vi[2]) ? 2 : 1) && s_worldCount < RT_WORLD_MAX; t++)
+            {
+                float*           pos = &s_worldPos[s_worldCount * 9];
+                PsyXRtWorldPrim* out = &s_worldPrims[s_worldCount];
+
+                for (k = 0; k < 3; k++)
+                {
+                    const int corner = t + k;
+
+                    pos[k * 3 + 0]     = (float)wv[vi[corner]][0];
+                    pos[k * 3 + 1]     = (float)wv[vi[corner]][1];
+                    pos[k * 3 + 2]     = (float)wv[vi[corner]][2];
+                    out->uv[k * 2 + 0] = (float)(*uvw[corner] & 0xFF);
+                    out->uv[k * 2 + 1] = (float)(*uvw[corner] >> 8);
+                    /* Lit by the tracer from the frame's own light level. */
+                    out->rgbFog[k] = 0x00808080u;
+                }
+                out->pageClut = page | ((unsigned)prim->field_2 << 16);
+                out->flags    = prim->field_6.bits.isTransparent ? PSYX_RT_PRIM_SEMI : 0u;
+                out->albedo   = 0u;
+                /* A pool texture (clut bit 15) has no texels in VRAM for the
+                 * tracer to read; it is shown in its mean colour. */
+                if (prim->field_2 & 0x8000)
+                {
+                    out->flags |= PSYX_RT_PRIM_UNTEXTURED;
+                    out->albedo = HiresOverride_PoolSlotAverage(prim->field_2);
+                }
+                s_worldCount++;
+            }
+        }
+    }
+}
+
+typedef void (*Rt_ModelFn)(const s_ModelHeader* modelHdr, const MATRIX* mat, void* user);
+
+static void Rt_HashVisit(const s_ModelHeader* modelHdr, const MATRIX* mat, void* user)
+{
+    *(unsigned*)user = Rt_ModelHash(*(unsigned*)user, modelHdr, mat);
+}
+
+static void Rt_AppendVisit(const s_ModelHeader* modelHdr, const MATRIX* mat, void* user)
+{
+    (void)user;
+    Rt_ModelAppend(modelHdr, mat);
+}
+
+/* The cells the game would draw a room from, and the world objects of the
+ * last frame drawn whole (doors, props): the same set a bullet is traced
+ * against in pc_decals.c. */
+static void Rt_ForEachWorldModel(Rt_ModelFn fn, void* user)
+{
+    const s_Chunk*       chunk;
+    const s_ModelHeader* objHdr;
+    const MATRIX*        objMat;
+    int                  i;
+
+    for (chunk = g_Map.activeChunks; chunk < &g_Map.activeChunks[g_Map.activeChunkCount]; chunk++)
+    {
+        const s_IpdHeader* ipd = chunk->ipdHdr;
+        int                b;
+
+        if (ipd == NULL || IpdHeader_LoadStateGet((s_Chunk*)chunk) < StaticModelLoadState_Loaded ||
+            !Ipd_CellPositionMatchCheck((s_Chunk*)chunk, &g_Map))
+        {
+            continue;
+        }
+        for (b = 0; b < ipd->modelBufferCount; b++)
+        {
+            const s_IpdModelBuffer*   buf = &ipd->modelBuffers[b];
+            const s_IpdModelInstance* inst;
+
+            for (inst = buf->modelInstances; inst < &buf->modelInstances[buf->modelInstanceCount]; inst++)
+            {
+                MATRIX mat = inst->mat;
+
+                mat.t[0] += ipd->cellX * Q12_TO_Q8(CHUNK_CELL_SIZE);
+                mat.t[2] += ipd->cellZ * Q12_TO_Q8(CHUNK_CELL_SIZE);
+                fn(inst->modelHdr, &mat, user);
+            }
+        }
+    }
+    for (i = 0; Pc_DecalsWorldObject(i, &objHdr, &objMat); i++)
+    {
+        fn(objHdr, objMat, user);
+    }
+}
+
+static void Rt_WorldDrop(void)
+{
+    if (s_worldSent)
+    {
+        PsyX_RT_SetWorld(NULL, NULL, 0);
+        s_worldSent = 0;
+        s_worldHash = 0;
+    }
+}
+
+static void Rt_WorldUpdate(void)
+{
+    unsigned hash = 2166136261u;
+    float    m[12];
+    int      r, c;
+
+    Rt_ForEachWorldModel(Rt_HashVisit, &hash);
+    if (hash == 0)
+    {
+        hash = 1;
+    }
+
+    if (hash != s_worldHash || !s_worldSent)
+    {
+        if (s_worldPos == NULL)
+        {
+            s_worldPos   = (float*)malloc(sizeof(float) * 9 * RT_WORLD_MAX);
+            s_worldPrims = (PsyXRtWorldPrim*)malloc(sizeof(PsyXRtWorldPrim) * RT_WORLD_MAX);
+            if (s_worldPos == NULL || s_worldPrims == NULL)
+            {
+                return;
+            }
+        }
+        /* Positions are kept relative to the camera's place at build time and
+         * the offset folded into the transform in doubles: a town cell sits
+         * tens of thousands of units out, where a float has lost the fraction
+         * of a unit a mirror ray needs. */
+        s_worldOrigin[0] = (double)(D_800C3868.t[0] & ~0xFFF);
+        s_worldOrigin[1] = 0.0;
+        s_worldOrigin[2] = (double)(D_800C3868.t[2] & ~0xFFF);
+        s_worldCount     = 0;
+        Rt_ForEachWorldModel(Rt_AppendVisit, NULL);
+
+        /* Fails until the tracer has started (its first frame with a
+         * reflective surface in view); asked again next frame. */
+        if (!PsyX_RT_SetWorld(s_worldPos, s_worldPrims, s_worldCount))
+        {
+            return;
+        }
+        s_worldHash = hash;
+        s_worldSent = 1;
+        SH_DBG("[RT] static world: %d triangles", s_worldCount);
+    }
+
+    /* view = R * world + T, and world = stored + origin. */
+    for (r = 0; r < 3; r++)
+    {
+        double t = (double)GsWSMATRIX.t[r];
+
+        for (c = 0; c < 3; c++)
+        {
+            const double rc = (double)GsWSMATRIX.m[r][c] / 4096.0;
+
+            m[r * 4 + c] = (float)rc;
+            t           += rc * s_worldOrigin[c];
+        }
+        m[r * 4 + 3] = (float)t;
+    }
+    PsyX_RT_SetWorldToView(m);
+}
+
+void Pc_Rt_FrameUpdate(void)
+{
+    s_RtReflectiveSet set;
+
+    g_PsyX_RtAlbedoForClut = HiresOverride_PoolSlotAverage;
+
+    if (!g_PsyX_UseRtReflections)
+    {
+        PsyX_SetReflectiveTextures(NULL, 0);
+        Rt_WorldDrop();
+        return;
+    }
+
+    set.count = 0;
+    Rt_ForEachMapTexture(Rt_ReflectiveVisit, &set);
+    Rt_WaterAdd(&set);
+    PsyX_SetReflectiveTextures(set.list, set.count);
+
+    /* A map with nothing reflective in memory needs no world to reflect. */
+    if (set.count == 0)
+    {
+        Rt_WorldDrop();
+        return;
+    }
+    Rt_WorldUpdate();
+}

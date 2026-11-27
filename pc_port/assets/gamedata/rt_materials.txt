@@ -1,0 +1,12 @@
+# Surfaces that show ray-traced reflections (rt_reflections = 1).
+#
+# One per line: the texture's name and how strongly it reflects, 0 to 1.
+#   0.2 - 0.4   a sheen (wet floor, painted metal)
+#   0.5 - 0.7   water, polished metal, window glass
+#   1.0         a mirror: reflects fully at every angle
+#
+# Find a surface's name with the console command "locationmarker": click the
+# surface and read the "texture" line of the [LOCMARK] block in the log.
+# "rtmaterials" in the console re-reads this file while the game runs.
+
+DWAVE 0.6

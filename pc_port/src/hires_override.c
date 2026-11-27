@@ -344,6 +344,8 @@ typedef struct {
     unsigned short rowH[HIRES_POOL_MAX_ROWS];   /* the shader's footprint clamp */
     unsigned long long rowHash[HIRES_POOL_MAX_ROWS]; /* TexPack_LastComposeHash of each resident row; 0 = unknown */
     unsigned rowTick[HIRES_POOL_MAX_ROWS];      /* pump tick this row was last SAMPLED (LRU key) */
+    unsigned rowAverage[HIRES_POOL_MAX_ROWS];   /* mean opaque colour, r | g << 8 | b << 16 | 0xFF << 24; 0 = unknown.
+                                                 * What the ray tracer shows of this texture (pc_rt.c). */
     short  nativeClutX, nativeClutY; /* disc TIM's real CLUT rect origin; -1 = unknown.
                                       * Needed to map ABSOLUTE prim cluts onto slot rows
                                       * (see HiresOverride_RestampValidate). */
@@ -1425,6 +1427,34 @@ int HiresOverride_PoolSlotRegisterRGBAKeyed(int slotId, int row,
 
     PoolSlotEntry* s = &g_poolSlots[slotId];
 
+    if (rgba != NULL && w > 0 && h > 0)
+    {
+        /* A sparse grid is plenty for one mean colour. */
+        const int      step = (w * h > 4096) ? ((w > h ? w : h) / 48 + 1) : 1;
+        unsigned long  sum[3] = { 0, 0, 0 };
+        unsigned long  n = 0;
+        int            x, y;
+
+        for (y = 0; y < h; y += step)
+        {
+            for (x = 0; x < w; x += step)
+            {
+                const unsigned char* px = &rgba[((size_t)y * (size_t)w + (size_t)x) * 4];
+
+                if (px[3] > 127)
+                {
+                    sum[0] += px[0];
+                    sum[1] += px[1];
+                    sum[2] += px[2];
+                    n++;
+                }
+            }
+        }
+        s->rowAverage[row] = (n > 0) ? ((unsigned)(sum[0] / n) | ((unsigned)(sum[1] / n) << 8) |
+                                        ((unsigned)(sum[2] / n) << 16) | 0xFF000000u)
+                                     : 0u;
+    }
+
     /* Redundant re-upload skip: the engine re-uploads the same TIM to VRAM
      * constantly (room churn, animated CLUTs resolving to the same palette),
      * and glTexImage2D reallocates VRAM each time — thousands of needless
@@ -1469,6 +1499,25 @@ int HiresOverride_PoolSlotRegisterRGBAKeyed(int slotId, int row,
      * still empty, so it never reaches the row actually being built. */
     s->rowTick[row] = g_hiresTick;
     return 0;
+}
+
+unsigned HiresOverride_PoolSlotAverage(int clutWord)
+{
+    const int q = ((clutWord >> 6) & 0x3FF) - 512;
+    int       slotId, row;
+
+    if (q < 0)
+    {
+        return 0u;
+    }
+    slotId = (q / 16) * 64 + (clutWord & 0x3F);
+    row    = q % 16;
+    if (slotId < 0 || slotId >= HIRES_POOL_SLOT_MAX)
+    {
+        return 0u;
+    }
+    return g_poolSlots[slotId].rowAverage[row] ? g_poolSlots[slotId].rowAverage[row]
+                                               : g_poolSlots[slotId].rowAverage[0];
 }
 
 int HiresOverride_PoolSlotRegisterRGBA(int slotId, int row,
