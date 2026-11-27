@@ -203,7 +203,7 @@ static const char* const LBL_FLMODE[] = { "Classic", "C_+_Shadows", "Modern", "M
 static const char* const LBL_MMCNR[]  = { "Top_L", "Top_R", "Bottom_L", "Bottom_R" };
 static const char* const LBL_MMMODE[] = { "Off", "Square", "Circle" };
 static const char* const LBL_WHZ[]    = { "30_Hz", "60_Hz" };
-static const char* const LBL_PRESET[] = { "Custom", "Original", "Low_Spec", "Normal", "High", "Ultra" };
+static const char* const LBL_PRESET[PC_SIMPLE_ALL + 1] = { "Custom", "Original", "Low_Spec", "Normal", "High", "Ultra", "RTX_Ultra" };
 
 static const int RES_W[] = { 640, 1280, 1366, 1600, 1920, 2560, 3840 };
 static const int RES_H[] = { 480,  720,  768,  900, 1080, 1440, 2160 };
