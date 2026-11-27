@@ -46,16 +46,21 @@ The existing `shadowstrength` setting applies to both kinds of shadow.
 ## Reflections
 
 A surface reflects when its texture is listed in `gamedata/rt_materials.txt`,
-one texture per line with a strength from 0 to 1:
+one texture per line: its name, a strength from 0 to 1, and optionally a
+roughness from 0 to 1.
 
 ```
 DWAVE 0.6
+ER_BUS4F 1.0
+DR02F 0.3 0.8
 ```
 
 - 0.2 to 0.4 is a sheen (a wet floor, painted metal).
 - 0.5 to 0.7 suits water, polished metal and window glass.
 - 1.0 is a mirror: it reflects fully at every angle. Lower strengths reflect
   weakly head-on and strongly at a glancing angle.
+- Roughness blurs the reflection: 0 is sharp, 1 the widest. Left out, a mirror
+  is sharp and anything weaker is slightly soft.
 
 `DWAVE` is the sewer water, the only surface the game itself treats as water.
 It ships in the file. `rtmaterials` in the console re-reads the file while the
@@ -91,9 +96,13 @@ you):
 [LOCMARK] ================== END MARK #1 ==================
 ```
 
-Only textures of the map itself have a name. A character, an item, or a world
-object with its own texture is reported as "not a map texture" and cannot be
-listed yet.
+Only textures of the map itself have a name. For anything else with a palette
+(a prop or object with its own texture) the marker prints a ready-made line to
+paste into the file instead, which names it by map and palette:
+
+```
+clut map5_s00 0x1234 0.6
+```
 
 ## How it works
 
@@ -137,13 +146,19 @@ nothing is copied through the CPU and neither side waits on it.
 
 ## Limits
 
-- Triangles drawn with a replacement (HD) or resident pool texture cast as
-  solid, and appear in reflections in the texture's average colour, without
-  its detail: their texels are not in the PSX video memory the tracer reads.
-  A texture that came from a BC7 pack file has no average either and reflects
-  in its vertex colour.
-- A reflection is one mirror ray per pixel: sharp, with no blur for rough
-  surfaces, and a reflective surface seen in another shows unreflective.
+- Resident pool textures are not in the PSX video memory the tracer reads, so
+  the renderer copies each one it meets into a 4096x4096 atlas (256 cells of
+  256x256) shared with the tracer. They then reflect with their detail and
+  their cut-outs cast as holes. Past 256 such textures at once, the rest show
+  untextured. The atlas is only created when a ray-traced frame needs it.
+- A replacement (HD) texture of a texture that is in video memory reflects as
+  the original art it replaces.
+- A reflective surface seen in another shows unreflective (one bounce).
+- Replacement character models (glTF) are not in reflections; the game's own
+  character models are.
+- The first ray-traced frame after the game or the graphics driver is updated
+  can freeze for several seconds while the driver builds its shaders. It keeps
+  them afterwards.
 - High-poly replacement level models are not in the static world.
 - Semi-transparent surfaces take the shadow of the opaque surface behind them.
 - Only geometry the game draws that frame can cast, as with the shadow map.

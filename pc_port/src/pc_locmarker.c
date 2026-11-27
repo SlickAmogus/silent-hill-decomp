@@ -132,6 +132,11 @@ static void LocMarker_Report(const PsyXPickResult* r)
     else
     {
         SH_DBG_ECHO("[LOCMARK] #%d texture  : not a map texture (a character, item or object with its own)", s_markCount);
+        if (((r->page >> 5) & 3) < 2)
+        {
+            SH_DBG_ECHO("[LOCMARK] #%d             rt_materials.txt line for it:  clut %s 0x%04X 0.6", s_markCount,
+                        MapRegistry_GetName(g_CurrentMapIdx), r->clut);
+        }
     }
     if (!(r->page & 0x80))
     {

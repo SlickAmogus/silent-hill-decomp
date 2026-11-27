@@ -22,6 +22,7 @@
 #include <PsyX/PsyX_rt.h>
 
 #include "hires_override.h"
+#include "map_registry.h"
 #include "pc_config.h"
 #include "pc_decals.h"
 #include "pc_rt.h"
@@ -29,35 +30,47 @@
 #include "sh_log.h"
 
 extern s_MapTerrain g_Map;
+extern e_MapIdx     g_CurrentMapIdx;
 
 #define RT_MATERIAL_MAX 64
 #define RT_WORLD_MAX    (1 << 18)
 
 typedef struct
 {
-    char  name[9];
+    char  name[9];      /* map texture name; empty for a clut entry */
+    char  map[16];      /* clut entry: the map it applies to */
+    int   clutWord;     /* clut entry: the prim clut word, as the location marker prints it */
     float strength;
+    float roughness;
 } s_RtMaterial;
 
 static s_RtMaterial s_materials[RT_MATERIAL_MAX];
 static int          s_materialCount = 0;
 
-static void Rt_MaterialAdd(const char* name, float strength)
+static float Rt_Clamp01(float v)
+{
+    return (v < 0.0f) ? 0.0f : ((v > 1.0f) ? 1.0f : v);
+}
+
+/* roughness < 0 = not given: a mirror is sharp, anything weaker slightly soft. */
+static s_RtMaterial* Rt_MaterialAdd(const char* name, float strength, float roughness)
 {
     s_RtMaterial* m;
     int           i;
 
-    if (s_materialCount >= RT_MATERIAL_MAX || name[0] == '\0')
+    if (s_materialCount >= RT_MATERIAL_MAX)
     {
-        return;
+        return NULL;
     }
     m = &s_materials[s_materialCount++];
-    memset(m->name, 0, sizeof(m->name));
+    memset(m, 0, sizeof(*m));
     for (i = 0; i < 8 && name[i] != '\0'; i++)
     {
         m->name[i] = (name[i] >= 'a' && name[i] <= 'z') ? (char)(name[i] - 32) : name[i];
     }
-    m->strength = (strength < 0.0f) ? 0.0f : ((strength > 1.0f) ? 1.0f : strength);
+    m->strength  = Rt_Clamp01(strength);
+    m->roughness = (roughness < 0.0f) ? ((m->strength >= 0.95f) ? 0.0f : 0.35f) : Rt_Clamp01(roughness);
+    return m;
 }
 
 void Pc_Rt_MaterialsLoad(void)
@@ -69,20 +82,38 @@ void Pc_Rt_MaterialsLoad(void)
     if (f == NULL)
     {
         /* The sewer water: the one surface the game itself treats as water. */
-        Rt_MaterialAdd("DWAVE", 0.6f);
+        Rt_MaterialAdd("DWAVE", 0.6f, -1.0f);
         SH_DBG("[RT] gamedata/rt_materials.txt not found, using the built-in list (%d)", s_materialCount);
         return;
     }
     while (fgets(line, sizeof(line), f) != NULL)
     {
-        char  name[32];
-        float strength = 0.5f;
+        char  name[32], map[32];
+        float strength = 0.5f, roughness = -1.0f;
+        unsigned word = 0;
 
-        if (line[0] == '#' || sscanf(line, "%31s %f", name, &strength) < 1 || name[0] == '#')
+        if (line[0] == '#')
         {
             continue;
         }
-        Rt_MaterialAdd(name, strength);
+        /* "clut <map> <word> <strength> [roughness]": a texture that is not one
+         * of the map's own, by the clut word of the prims that use it. */
+        if (sscanf(line, "clut %31s %x %f %f", map, &word, &strength, &roughness) >= 3)
+        {
+            s_RtMaterial* m = Rt_MaterialAdd("", strength, roughness);
+
+            if (m != NULL)
+            {
+                strncpy(m->map, map, sizeof(m->map) - 1);
+                m->clutWord = (int)(word & 0xFFFFu);
+            }
+            continue;
+        }
+        if (sscanf(line, "%31s %f %f", name, &strength, &roughness) < 1 || name[0] == '#')
+        {
+            continue;
+        }
+        Rt_MaterialAdd(name, strength, roughness);
     }
     fclose(f);
     SH_DBG("[RT] %d reflective materials from gamedata/rt_materials.txt", s_materialCount);
@@ -99,7 +130,7 @@ static const s_RtMaterial* Rt_MaterialFind(const u_Filename* name)
 
     for (i = 0; i < s_materialCount; i++)
     {
-        if (strncmp(s_materials[i].name, name->str, 8) == 0)
+        if (s_materials[i].name[0] != '\0' && strncmp(s_materials[i].name, name->str, 8) == 0)
         {
             return &s_materials[i];
         }
@@ -221,6 +252,8 @@ static int Rt_ReflectiveVisit(const s_Texture* tex, void* user)
     if (mat != NULL && mat->strength > 0.0f && set->count < RT_MATERIAL_MAX)
     {
         memset(&set->list[set->count], 0, sizeof(set->list[0]));
+        set->list[set->count].rows      = 16;
+        set->list[set->count].roughness = mat->roughness;
         set->list[set->count].clutX6   = (unsigned short)(((unsigned)tex->imageDesc.clutX >> 4) & 0x3Fu);
         set->list[set->count].clutRow0 = (unsigned short)tex->imageDesc.clutY;
         set->list[set->count].strength = mat->strength;
@@ -258,13 +291,54 @@ static void Rt_WaterAdd(s_RtReflectiveSet* set)
     }
     out = &set->list[set->count++];
     memset(out, 0, sizeof(*out));
-    out->strength = mat->strength;
-    out->byPage   = 1;
+    out->strength  = mat->strength;
+    out->roughness = mat->roughness;
+    out->byPage    = 1;
     out->page5    = RT_WATER_PAGE;
     out->uvLo[0]  = 0;
     out->uvLo[1]  = RT_WATER_V0;
     out->uvHi[0]  = RT_WATER_U1;
     out->uvHi[1]  = 255;
+}
+
+static int Rt_SameName(const char* a, const char* b)
+{
+    for (; *a != '\0' && *b != '\0'; a++, b++)
+    {
+        const char ca = (*a >= 'A' && *a <= 'Z') ? (char)(*a + 32) : *a;
+        const char cb = (*b >= 'A' && *b <= 'Z') ? (char)(*b + 32) : *b;
+
+        if (ca != cb)
+        {
+            return 0;
+        }
+    }
+    return *a == *b;
+}
+
+/* The "clut" entries for the map in memory: exactly the palette row named. */
+static void Rt_ClutEntriesAdd(s_RtReflectiveSet* set)
+{
+    const char* mapName = MapRegistry_GetName(g_CurrentMapIdx);
+    int         i;
+
+    for (i = 0; i < s_materialCount && set->count < RT_MATERIAL_MAX; i++)
+    {
+        const s_RtMaterial*    mat = &s_materials[i];
+        PsyXReflectiveTexture* out;
+
+        if (mat->name[0] != '\0' || mat->strength <= 0.0f || mapName == NULL || !Rt_SameName(mat->map, mapName))
+        {
+            continue;
+        }
+        out = &set->list[set->count++];
+        memset(out, 0, sizeof(*out));
+        out->clutX6    = (unsigned short)(mat->clutWord & 0x3F);
+        out->clutRow0  = (unsigned short)((mat->clutWord >> 6) & 0x3FF);
+        out->rows      = 1;
+        out->strength  = mat->strength;
+        out->roughness = mat->roughness;
+    }
 }
 
 /* ---- static world ------------------------------------------------------ */
@@ -306,6 +380,17 @@ static unsigned Rt_ModelHash(unsigned h, const s_ModelHeader* modelHdr, const MA
             const s_Primitive* last  = &mesh->primitives[mesh->primitiveCount - 1];
 
             h = Rt_Hash(h, (unsigned)first->field_2 | ((unsigned)first->field_6.flags << 16));
+            /* A pool texture that finishes loading, or changes, after the
+             * build has to reach the atlas too. */
+            if (first->field_2 & 0x8000)
+            {
+                unsigned tex = 0, stamp = 0;
+                int      nativeW = 0, nativeH = 0;
+
+                HiresOverride_PoolSlotPeek(first->field_2, &tex, &nativeW, &nativeH, &stamp);
+                h = Rt_Hash(h, tex);
+                h = Rt_Hash(h, stamp);
+            }
             h = Rt_Hash(h, (unsigned)last->field_2 | ((unsigned)last->field_6.flags << 16));
             h = Rt_Hash(h, (unsigned)mesh->primitiveCount);
         }
@@ -399,13 +484,24 @@ static void Rt_ModelAppend(const s_ModelHeader* modelHdr, const MATRIX* mat)
                 }
                 out->pageClut = page | ((unsigned)prim->field_2 << 16);
                 out->flags    = prim->field_6.bits.isTransparent ? PSYX_RT_PRIM_SEMI : 0u;
-                out->albedo   = 0u;
                 /* A pool texture (clut bit 15) has no texels in VRAM for the
-                 * tracer to read; it is shown in its mean colour. */
+                 * tracer to read: its UVs are moved onto the atlas cell the
+                 * renderer copies it into, or it is shown untextured when it
+                 * is not loaded or the atlas is full. */
                 if (prim->field_2 & 0x8000)
                 {
-                    out->flags |= PSYX_RT_PRIM_UNTEXTURED;
-                    out->albedo = HiresOverride_PoolSlotAverage(prim->field_2);
+                    unsigned tex = 0, stamp = 0;
+                    int      nativeW = 0, nativeH = 0;
+
+                    if (HiresOverride_PoolSlotPeek(prim->field_2, &tex, &nativeW, &nativeH, &stamp) &&
+                        PsyX_RtAtlasMapUV(tex, stamp, nativeW, nativeH, 1, out->uv, out->uv))
+                    {
+                        out->flags |= PSYX_RT_PRIM_ATLAS;
+                    }
+                    else
+                    {
+                        out->flags |= PSYX_RT_PRIM_UNTEXTURED;
+                    }
                 }
                 s_worldCount++;
             }
@@ -508,6 +604,7 @@ static void Rt_WorldUpdate(void)
         s_worldOrigin[1] = 0.0;
         s_worldOrigin[2] = (double)(D_800C3868.t[2] & ~0xFFF);
         s_worldCount     = 0;
+        PsyX_RtAtlasUnpinAll();
         Rt_ForEachWorldModel(Rt_AppendVisit, NULL);
 
         /* Fails until the tracer has started (its first frame with a
@@ -542,7 +639,8 @@ void Pc_Rt_FrameUpdate(void)
 {
     s_RtReflectiveSet set;
 
-    g_PsyX_RtAlbedoForClut = HiresOverride_PoolSlotAverage;
+    /* Asked only by a ray-traced frame. */
+    g_PsyX_RtPoolTexture = HiresOverride_PoolSlotPeek;
 
     if (!g_PsyX_UseRtReflections)
     {
@@ -554,6 +652,7 @@ void Pc_Rt_FrameUpdate(void)
     set.count = 0;
     Rt_ForEachMapTexture(Rt_ReflectiveVisit, &set);
     Rt_WaterAdd(&set);
+    Rt_ClutEntriesAdd(&set);
     PsyX_SetReflectiveTextures(set.list, set.count);
 
     /* A map with nothing reflective in memory needs no world to reflect. */
