@@ -504,7 +504,17 @@ void Gfx_FlashlightUpdate(void) // 0x8003F170
 
     ptr = &g_SysWork.field_2388;
 
+#ifdef SH_PC_PORT
+    extern void Pc_Match_Update(void);
+    extern int  Pc_Match_Lit(void);
+    extern int  Pc_Match_Burning(void);
+    extern void Pc_Match_Lighting(s_StructUnk3* out, const s_StructUnk3* flashlightOn);
+    Pc_Match_Update();
+    /* A lit match takes the flashlight's place in the room's lighting. */
+    if (g_SysWork.field_2388.isFlashlightOn_15 || Pc_Match_Burning())
+#else
     if (g_SysWork.field_2388.isFlashlightOn_15)
+#endif
     {
         g_SysWork.field_2388.flashlightIntensity += Q12_MULT_FLOAT_PRECISE(g_DeltaTime, 4.0f);
     }
@@ -540,6 +550,15 @@ void Gfx_FlashlightUpdate(void) // 0x8003F170
         }
     }
 
+#ifdef SH_PC_PORT
+    if (Pc_Match_Burning())
+    {
+        s_StructUnk3 match;
+        Pc_Match_Lighting(&match, &ptr->field_1C[1]);
+        func_8003F838(&ptr->field_154, &ptr->field_1C[0], &match, ptr->flashlightIntensity);
+    }
+    else
+#endif
     func_8003F838(&ptr->field_154, &ptr->field_1C[0], &ptr->field_1C[1], ptr->flashlightIntensity);
 
     ptr2 = &ptr->field_154;

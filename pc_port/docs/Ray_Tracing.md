@@ -55,6 +55,16 @@ wavers as a flame does, shining every way. This needs no ray tracing. With
 with it. A flame shines in all directions, which the flashlight's shadow map
 cannot hold, so without ray tracing the flame lights but casts no shadows.
 
+The same match can be taken out anywhere the flashlight works: with the
+flashlight off and no weapon equipped, press the flashlight button twice
+quickly. Harry holds it up in his right hand as he does in the alley. Pressing
+the flashlight button again, or equipping a weapon, puts it out and turns the
+flashlight on in its place. It works without ray tracing and without per-pixel
+lighting too, as a weaker, warmer version of the room's flashlight lighting.
+The striking animation belongs to the alley map and does not play elsewhere.
+On PAL discs it is not available in maps with water (the sewers, the resort),
+where the flame's texture would overwrite the water's.
+
 ## Reflections
 
 A surface reflects when its texture is listed in `gamedata/rt_materials.txt`,
@@ -168,8 +178,6 @@ nothing is copied through the CPU and neither side waits on it.
 - A replacement (HD) texture of a texture that is in video memory reflects as
   the original art it replaces.
 - A reflective surface seen in another shows unreflective (one bounce).
-- Replacement character models (glTF) are not in reflections; the game's own
-  character models are.
 - The graphics driver compiles the ray tracing shaders when the tracer starts,
   which takes several seconds the first time after the game or the driver is
   updated (about 10 on an RTX 5060) and a fraction of a second after that. With
@@ -177,6 +185,8 @@ nothing is copied through the CPU and neither side waits on it.
   "Preparing ray tracing..." message. Turned on from the console or the menus
   while playing, the wait falls on the first frame that uses it instead.
 - High-poly replacement level models are not in the static world.
+- A character lit per pixel is not shadowed by its own polygons within a
+  quarter of a metre, which would show every flat face of the model.
 - Semi-transparent surfaces take the shadow of the opaque surface behind them.
 - Only geometry the game draws that frame can cast, as with the shadow map.
 

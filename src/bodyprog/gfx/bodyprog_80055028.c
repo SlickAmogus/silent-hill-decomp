@@ -631,6 +631,7 @@ void Gfx_2dEffectsDraw(void) // 0x800550D0
         extern float   g_PsyX_FlashlightColor[3];
         extern VECTOR3 g_PcFlashlightShadowWorld;
         extern int     Pc_ScriptOwnsShot(void);
+        extern int     Pc_Match_Lit(void);
 
         /* Gate on Harry's actual flashlight state (== what Game_FlashlightIsOn
          * returns). field_0==1 is only the room's dynamic-light mode (on even
@@ -755,8 +756,11 @@ void Gfx_2dEffectsDraw(void) // 0x800550D0
          * his chest, per vertex; with the per-pixel light on, the flame itself
          * is the light: a small warm source at the sprite's place in his right
          * hand, wavering as a flame does. The ray tracer, when on, shadows it. */
+        /* The match the player takes out themselves (pc_match.c) dims the
+         * scene as the flashlight's cone does, so it keeps the cone's gates. */
         else if (g_PsyX_UsePerPixelFlashlight &&
-                 (g_SysWork.field_2388.field_154.effectsInfo_0.field_0.s_field_0.field_0 & (1 << 3)))
+                 (g_SysWork.field_2388.field_154.effectsInfo_0.field_0.s_field_0.field_0 & (1 << 3)) &&
+                 (!Pc_Match_Lit() || (roomLit && !Pc_ScriptOwnsShot())))
         {
             static float t = 0.0f;
             MATRIX       hand;
