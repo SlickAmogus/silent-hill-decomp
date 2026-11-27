@@ -82,7 +82,7 @@ void Pc_Rt_MaterialsLoad(void)
     if (f == NULL)
     {
         /* The sewer water: the one surface the game itself treats as water. */
-        Rt_MaterialAdd("DWAVE", 0.6f, -1.0f);
+        Rt_MaterialAdd("DWAVE", 0.9f, -1.0f);
         SH_DBG("[RT] gamedata/rt_materials.txt not found, using the built-in list (%d)", s_materialCount);
         return;
     }
@@ -294,6 +294,7 @@ static void Rt_WaterAdd(s_RtReflectiveSet* set)
     out->strength  = mat->strength;
     out->roughness = mat->roughness;
     out->byPage    = 1;
+    out->wave      = 1;
     out->page5    = RT_WATER_PAGE;
     out->uvLo[0]  = 0;
     out->uvLo[1]  = RT_WATER_V0;

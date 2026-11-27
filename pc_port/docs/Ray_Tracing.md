@@ -46,6 +46,15 @@ The existing `shadowstrength` setting applies to both kinds of shadow.
 - The edge is sharp near the object and softens with distance.
 - The result does not depend on `shadow_resolution`.
 
+## The match in the alley
+
+When Harry lights the match in the opening alley, any per-pixel flashlight mode
+makes the flame itself the light: a small warm source in his right hand that
+wavers as a flame does, shining every way. This needs no ray tracing. With
+`rt_shadows = 1` the flame also casts ray-traced shadows, soft ones that move
+with it. A flame shines in all directions, which the flashlight's shadow map
+cannot hold, so without ray tracing the flame lights but casts no shadows.
+
 ## Reflections
 
 A surface reflects when its texture is listed in `gamedata/rt_materials.txt`,
@@ -53,7 +62,7 @@ one texture per line: its name, a strength from 0 to 1, and optionally a
 roughness from 0 to 1.
 
 ```
-DWAVE 0.6
+DWAVE 0.9
 ER_BUS4F 1.0
 DR02F 0.3 0.8
 ```
@@ -65,7 +74,9 @@ DR02F 0.3 0.8
 - Roughness blurs the reflection: 0 is sharp, 1 the widest. Left out, a mirror
   is sharp and anything weaker is slightly soft.
 
-`DWAVE` is the sewer water, the only surface the game itself treats as water.
+`DWAVE` is the sewer water, the only surface the game itself treats as water. Its
+reflection ripples: the picture is read a few pixels aside by waves that ride the
+surface, so it looks like water and not like glass.
 It ships in the file. `rtmaterials` in the console re-reads the file while the
 game runs and lists the textures of the current map in the log.
 

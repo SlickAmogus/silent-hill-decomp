@@ -18,4 +18,4 @@
 #
 # "rtmaterials" in the console re-reads this file while the game runs.
 
-DWAVE 0.6
+DWAVE 0.9
