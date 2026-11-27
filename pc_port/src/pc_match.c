@@ -22,10 +22,11 @@
 extern int    Pc_ScriptOwnsShot(void);
 extern short* Pc_SfxOverride_DiscTone(int fileIdx, int prog, int tone, int note, int* outCount, int* outRate);
 
-/* The light button decides what it was once it has been held this long, or
- * let go for this long: until then a second tap can still make it the match,
+/* The light button decides what it was once it has been held for the first
+ * of these, or let go for the second: until then a second tap can still make it the match,
  * and the flashlight stays off. */
-#define MATCH_DECIDE_TIME Q12(0.5f)
+#define MATCH_DECIDE_TIME  Q12(0.5f)
+#define MATCH_RELEASE_TIME Q12(0.25f)
 /* The flame's texture is read when the match is taken out; the flame and its
  * light wait this long so they never show the page before it has arrived. */
 #define MATCH_LIGHT_DELAY Q12(0.3f)
@@ -143,7 +144,7 @@ static void Match_PendingUpdate(void)
         s_tapTimer = 0;
     }
     s_tapTimer += g_DeltaTimeRaw;
-    if (s_tapTimer >= MATCH_DECIDE_TIME || !Match_Possible())
+    if (s_tapTimer >= (s_released ? MATCH_RELEASE_TIME : MATCH_DECIDE_TIME) || !Match_Possible())
     {
         s_pending = 0;
         Game_TurnFlashlightOn();
