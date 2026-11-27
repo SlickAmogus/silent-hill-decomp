@@ -1838,7 +1838,7 @@ static void PcConfig_SimpleNewPlayer(void)
 }
 
 /* hero: -1 = the preset leaves Hero Light alone. */
-typedef struct { int native, vsync, fps, filter, msaa, pgxp, flash, shadow, decals, town, preload, pplight, charaPp, hero; float fog; } SimplePreset;
+typedef struct { int native, vsync, fps, filter, msaa, pgxp, flash, shadow, decals, town, preload, pplight, charaPp, hero, rt; float fog; } SimplePreset;
 
 static void PcConfig_SimplePresetValues(int p, SimplePreset* v)
 {
@@ -1854,8 +1854,10 @@ static void PcConfig_SimplePresetValues(int p, SimplePreset* v)
     /* The whole map loaded up front: every preset where there is the memory
      * for it; on a phone or in a browser only from Normal up. */
     v->preload = PC_SIMPLE_IN_GAME_ONLY ? (p >= PC_SIMPLE_NORMAL) : 1;
-    /* Ultra alone thins the fog and draws the whole town through it. */
-    v->town = (p == PC_SIMPLE_ULTRA);
+    /* Ultra thins the fog and draws the whole town through it; RTX Ultra is
+     * Ultra with the ray-traced shadows and reflections. */
+    v->town = (p >= PC_SIMPLE_ULTRA);
+    v->rt   = (p == PC_SIMPLE_RTX);
     v->fog  = v->town ? 0.95f : d->fogStrength;
 
     if (p == PC_SIMPLE_ORIGINAL)
@@ -1866,12 +1868,13 @@ static void PcConfig_SimplePresetValues(int p, SimplePreset* v)
     }
     else
     {
-        static const struct { int filter, msaa, flash, shadow; } q[PC_SIMPLE_COUNT] = {
+        static const struct { int filter, msaa, flash, shadow; } q[PC_SIMPLE_ALL] = {
             { 0, 0, 0, 1024 },
             { 1, 0, 0, 512  },   /* Low Spec: bilinear, classic flashlight */
             { 4, 2, 1, 2048 },   /* Normal: 4x anisotropic, classic + shadows */
             { 5, 4, 3, 4096 },   /* High: 8x anisotropic, modern + shadows */
             { 6, 8, 3, 8192 },   /* Ultra: 16x anisotropic */
+            { 6, 8, 3, 8192 },   /* RTX Ultra */
         };
         v->native = 0;           v->vsync  = 1;           v->fps    = 0;
         v->filter = q[p].filter; v->msaa   = q[p].msaa;   v->pgxp   = 1;
@@ -1942,7 +1945,8 @@ int PcConfig_SimplePresetDetect(void)
             g_PcConfig.fogStrength > v.fog + 0.005f || g_PcConfig.fogStrength < v.fog - 0.005f ||
             (v.town && (!g_PcConfig.worldVisibility || !g_PcConfig.wholeMapExteriors)) ||
             (g_PcConfig.perPixelLighting != 0) != v.pplight || (g_PcConfig.charaPerPixelLight != 0) != v.charaPp ||
-            (v.hero >= 0 && g_PcConfig.heroLight != v.hero))
+            (v.hero >= 0 && g_PcConfig.heroLight != v.hero) ||
+            (g_PcConfig.rtShadows != 0) != v.rt || (g_PcConfig.rtReflections != 0) != v.rt)
         {
             continue;
         }
@@ -1994,6 +1998,8 @@ void PcConfig_SimplePresetApply(int p)
     g_PcConfig.flashlightShadows  = (v.flash == 1 || v.flash == 3);
     g_PcConfig.shadowMapSize      = v.shadow;
     g_PcConfig.bulletDecals       = v.decals;
+    g_PcConfig.rtShadows          = v.rt;
+    g_PcConfig.rtReflections      = v.rt;
     /* A preset never turns culling on; it leaves nothing culled by view angle. */
     g_PcConfig.disableCulling     = 1;
     g_PcConfig.preloadChunks      = v.preload;
@@ -2021,6 +2027,8 @@ void PcConfig_SimplePresetApply(int p)
     PRESET_KEY("flashlight_shadows",   g_PcConfig.flashlightShadows);
     PRESET_KEY("shadow_resolution",    g_PcConfig.shadowMapSize);
     PRESET_KEY("bullet_decals",        g_PcConfig.bulletDecals);
+    PRESET_KEY("rt_shadows",           g_PcConfig.rtShadows);
+    PRESET_KEY("rt_reflections",       g_PcConfig.rtReflections);
     PRESET_KEY("disable_culling",      g_PcConfig.disableCulling);
     PRESET_KEY("preload_chunks",       g_PcConfig.preloadChunks);
     PRESET_KEY("whole_map_exteriors",  g_PcConfig.wholeMapExteriors);
@@ -2040,6 +2048,15 @@ void PcConfig_SimplePresetApply(int p)
     keys[n] = "fog_strength";
     vals[n] = buf[n];
     n++;
+    /* Ray tracing runs beside the native OpenGL renderer only; the other
+     * backends would leave the preset without the thing it is named for.
+     * Takes effect at the next start, as any renderer change does. */
+    if (v.rt)
+    {
+        keys[n] = "renderer";
+        vals[n] = "gl";
+        n++;
+    }
     PcConfig_SaveKeyValues(keys, vals, n);
 }
 

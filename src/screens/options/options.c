@@ -815,6 +815,11 @@ static void PcOpt_PresetStep(int dir)
         next = (cur + (dir > 0 ? 1 : -1) + PC_SIMPLE_COUNT) % PC_SIMPLE_COUNT;
 
     PcConfig_SimplePresetApply(next);
+    {
+        extern int g_PsyX_UseRtShadows, g_PsyX_UseRtReflections;
+        g_PsyX_UseRtShadows     = g_PcConfig.rtShadows;
+        g_PsyX_UseRtReflections = g_PcConfig.rtReflections;
+    }
     PcOpt_FilterApply(g_PcConfig.textureFilter);
     g_PsxUsePgxp         = g_PcConfig.usePgxp;
     g_PsyX_ShadowMapSize = g_PcConfig.shadowMapSize;
@@ -918,9 +923,9 @@ const char* PcOpt_QuickExtraLabel(int which, char* buf, int bufsz)
     /* One row, two settings: first person and the third-person cameras each
      * keep their own, and the row edits the one for the camera in use. */
     case QO_X_PRESET: {
-        static const char* const names[PC_SIMPLE_COUNT + 1] = {
+        static const char* const names[PC_SIMPLE_ALL + 1] = {
             "Custom", "Original", "Enhanced: Low Spec", "Enhanced: Normal", "Enhanced: High Quality",
-            "Enhanced: Ultra Quality" };
+            "Enhanced: Ultra Quality", "Enhanced: RTX Ultra" };
         return Pc_LangQuick(names[PcConfig_SimplePresetDetect() + 1]);
     }
     case QO_X_SDITHER:

@@ -35,11 +35,11 @@ public partial class Form1
     private readonly Dictionary<Control, SimpleHome> _simpleHomes = new Dictionary<Control, SimpleHome>();
 
     private const string SimpleTitle = "SILENT HILL PC";
-    private const int SimpleCustom = 5; // the list's last row; never clicked, only shown
+    private const int SimpleCustom = 6; // the list's last row; never clicked, only shown
     private static readonly string[] SimplePresetNames =
     {
         "Original", "Enhanced: Low Spec", "Enhanced: Normal", "Enhanced: High Quality", "Enhanced: Ultra Quality",
-        "Custom",
+        "Enhanced: RTX Ultra", "Custom",
     };
     private static readonly string[] SimplePresetAbout =
     {
@@ -48,10 +48,11 @@ public partial class Form1
         "Desktop resolution, no FPS limit, 2x antialiasing, sharper textures and flashlight shadows.",
         "4x antialiasing and the modern flashlight with detailed shadows.",
         "8x antialiasing, the highest shadow detail and the whole town in view through thinner fog. For powerful graphics cards.",
+        "Ultra Quality with ray-traced flashlight shadows and reflections. For graphics cards with ray tracing.",
         "Settings changed in Advanced mode or in the game.",
     };
 
-    private static readonly Size  SimpleSize = new Size(760, 732);
+    private static readonly Size  SimpleSize = new Size(760, 800);
     private static readonly Color SimpleEdit = Color.FromArgb(34, 36, 34);
     private static readonly Color SimpleText = Color.FromArgb(232, 230, 222);
     private static readonly Color SimpleDim  = Color.FromArgb(176, 176, 168);
@@ -62,8 +63,8 @@ public partial class Form1
     private static readonly Rectangle SimpleLoggingRect = new Rectangle(SimpleRight, 138, 240, 26);
     private static readonly Rectangle SimpleWindowedRect = new Rectangle(SimpleRight, 170, 240, 26);
     private static readonly Rectangle SimpleCrtRect      = new Rectangle(SimpleRight, 202, 240, 26);
-    private static readonly Rectangle SimpleModeSimple   = new Rectangle(118, 690, 110, 26);
-    private static readonly Rectangle SimpleModeAdvanced = new Rectangle(236, 690, 150, 26);
+    private static readonly Rectangle SimpleModeSimple   = new Rectangle(118, 758, 110, 26);
+    private static readonly Rectangle SimpleModeAdvanced = new Rectangle(236, 758, 150, 26);
 
     /// <summary>Update settings for the view on screen: simple mode follows the
     /// realtime builds of the default repo without changing what Build Settings
@@ -125,15 +126,15 @@ public partial class Form1
         };
         _sPlay = new Button
         {
-            Text = "Play!", Location = new Point(SimpleLeft, 530), Size = new Size(680, 56),
+            Text = "Play!", Location = new Point(SimpleLeft, 598), Size = new Size(680, 56),
             Font = new Font("Segoe UI", 17f, FontStyle.Bold),
             BackColor = Color.FromArgb(104, 26, 22), ForeColor = Color.White, FlatStyle = FlatStyle.Flat,
         };
         _sPlay.FlatAppearance.BorderColor = Color.FromArgb(170, 70, 58);
         _sPlay.Click += (s, e) => { if (btnPlay.Enabled) btnPlay_Click(btnPlay, e); };
-        _sControls = SimpleButton("Controls", new Rectangle(SimpleLeft, 602, 130, 32), btnControls_Click);
-        _sRA       = SimpleButton("RetroAchievements", new Rectangle(178, 602, 176, 32), (s, e) => btnRA_Click(btnRA, e));
-        _sMods     = SimpleButton("Mod Manager", new Rectangle(362, 602, 170, 32), (s, e) => btnManager_Click(btnManager, e));
+        _sControls = SimpleButton("Controls", new Rectangle(SimpleLeft, 670, 130, 32), btnControls_Click);
+        _sRA       = SimpleButton("RetroAchievements", new Rectangle(178, 670, 176, 32), (s, e) => btnRA_Click(btnRA, e));
+        _sMods     = SimpleButton("Mod Manager", new Rectangle(362, 670, 170, 32), (s, e) => btnManager_Click(btnManager, e));
 
         _simple.Controls.AddRange(new Control[] { _sMinimap, _sPlay, _sControls, _sRA, _sMods });
         Controls.Add(_simple);
@@ -326,7 +327,7 @@ public partial class Form1
                                lblUpdateStatus.ForeColor.GetBrightness() < 0.45f ? SimpleDim : lblUpdateStatus.ForeColor,
                                new RectangleF(SimpleLeft, 646, 350, 20));
 
-            SimpleOutlined(g, Loc.T("Mode:"), item, SimpleText, new RectangleF(SimpleLeft, 692, 80, 22));
+            SimpleOutlined(g, Loc.T("Mode:"), item, SimpleText, new RectangleF(SimpleLeft, 760, 80, 22));
             SimpleMark(g, SimpleModeSimple, true, true);
             SimpleOutlined(g, Loc.T("Simple"), item, SimpleText,
                            new RectangleF(SimpleModeSimple.X + 28, SimpleModeSimple.Y + 1, 90, 22));
@@ -353,14 +354,14 @@ public partial class Form1
         }
         else
         {
-            string[] filter = { "0", "1", "4", "5", "6" }, msaa = { "0", "0", "2", "4", "8" };
-            string[] flash = { "0", "0", "1", "3", "3" }, shadow = { "1024", "512", "2048", "4096", "8192" };
+            string[] filter = { "0", "1", "4", "5", "6", "6" }, msaa = { "0", "0", "2", "4", "8", "8" };
+            string[] flash = { "0", "0", "1", "3", "3", "3" }, shadow = { "1024", "512", "2048", "4096", "8192", "8192" };
             v["native_resolution"] = "0"; v["vsync"] = "1"; v["fps_cap"] = "0"; v["use_pgxp"] = "1";
             v["bullet_decals"] = "1"; v["widescreen_mode"] = "1"; v["menu_pillarbox"] = "1";
             v["texture_filter"] = filter[id]; v["msaa"] = msaa[id];
-            if (id == 4)
+            if (id >= 4)
             {
-                // Ultra alone thins the fog and draws the whole town through it.
+                // Ultra thins the fog and draws the whole town through it; RTX Ultra is Ultra plus ray tracing.
                 v["fog_strength"] = "0.95"; v["whole_map_exteriors"] = "1"; v["world_visibility"] = "1";
             }
             v["flashlight_mode"] = flash[id]; v["shadow_resolution"] = shadow[id];
@@ -372,6 +373,9 @@ public partial class Form1
         v["per_pixel_lighting"]    = id >= 2 ? "1" : "0";
         v["chara_per_pixel_light"] = id >= 2 ? "1" : "0";
         if (id >= 3) v["hero_light"] = "2";
+        // Ray-traced shadows and reflections: RTX Ultra alone.
+        v["rt_shadows"]     = id == 5 ? "1" : "0";
+        v["rt_reflections"] = id == 5 ? "1" : "0";
         return v;
     }
 
@@ -384,6 +388,7 @@ public partial class Form1
         { "shadow_resolution", "1024" }, { "bullet_decals", "0" }, { "widescreen_mode", "1" }, { "menu_pillarbox", "1" },
         { "fog_strength", "1.10" }, { "whole_map_exteriors", "2" }, { "world_visibility", "1" },
         { "per_pixel_lighting", "0" }, { "chara_per_pixel_light", "1" }, { "hero_light", "2" },
+        { "rt_shadows", "0" }, { "rt_reflections", "0" },
     };
 
     private static double SimpleNumber(string s)
@@ -410,7 +415,7 @@ public partial class Form1
                 // needs it not switched off.
                 if (kv.Key == "whole_map_exteriors")
                 {
-                    if (id == 4 && config.Get(kv.Key, "2").Trim() == "0") { same = false; break; }
+                    if (id >= 4 && config.Get(kv.Key, "2").Trim() == "0") { same = false; break; }
                     continue;
                 }
                 double have = SimpleNumber(config.Get(kv.Key, SimpleDefaults[kv.Key]));
@@ -424,6 +429,8 @@ public partial class Form1
     private void SimpleApplyPreset(int id)
     {
         foreach (var kv in SimplePresetValues(id)) config.Set(kv.Key, kv.Value);
+        // Ray tracing runs beside the native OpenGL renderer only.
+        if (id == 5) config.Set("renderer", "gl");
         // Not part of the preset's match: the scale stays the player's to change.
         // Low Spec renders a 1080p screen at 0.7.
         config.Set("render_scale", id == 1 && Screen.PrimaryScreen.Bounds.Height == 1080 ? "0.70" : "1.00");
@@ -586,8 +593,8 @@ public partial class Form1
             // disc and language logic and the update flow keep working as is.
             SimpleBorrow(comboDisc,     new Point(SimpleRight, 332), new Size(240, 25));
             SimpleBorrow(comboGameLang, new Point(SimpleRight, 394), new Size(240, 25));
-            SimpleBorrow(btnUpdate,     new Point(540, 602), new Size(180, 32));
-            SimpleBorrow(progUpdate,    new Point(400, 648), new Size(320, 16));
+            SimpleBorrow(btnUpdate,     new Point(540, 670), new Size(180, 32));
+            SimpleBorrow(progUpdate,    new Point(400, 716), new Size(320, 16));
             SimpleLoad();
             _simple.Visible = true;
             _simple.BringToFront();

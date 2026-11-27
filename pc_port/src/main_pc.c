@@ -1477,6 +1477,19 @@ int main(int argc, char* argv[])
         }
         g_PsyX_UseRtShadows     = g_PcConfig.rtShadows;
         g_PsyX_UseRtReflections = g_PcConfig.rtReflections;
+        /* The graphics driver builds the ray tracing shaders when the tracer
+         * starts, which can take several seconds the first time after an
+         * update. Better here, under a message, than as a freeze on the first
+         * frame of play. Nothing happens for a player with both settings off. */
+        if (g_PcConfig.rtShadows || g_PcConfig.rtReflections)
+        {
+            extern void DbgOverlay_BootMessage(const char* line);
+            if (g_grActiveBackend == PSYX_BACKEND_GL)
+            {
+                DbgOverlay_BootMessage("Preparing ray tracing...");
+                GR_RtWarmUp();
+            }
+        }
         {
             extern void Pc_Rt_MaterialsLoad(void);
             Pc_Rt_MaterialsLoad();

@@ -8,8 +8,11 @@ name. Both are off by default and independent of each other.
 
 | Where | How |
 |---|---|
+| Preset | **Enhanced: RTX Ultra** in the launcher's simple view, PC Options or the quick menu: Ultra Quality with both on. Windows desktop build only |
 | `config.cfg` | `rt_shadows = 1`, `rt_reflections = 1` |
 | Console | `rtshadows 1`, `rtreflections 1` (saved to the config) |
+
+The preset also sets `renderer = gl`, which takes effect at the next start.
 
 It needs all of these:
 
@@ -156,9 +159,12 @@ nothing is copied through the CPU and neither side waits on it.
 - A reflective surface seen in another shows unreflective (one bounce).
 - Replacement character models (glTF) are not in reflections; the game's own
   character models are.
-- The first ray-traced frame after the game or the graphics driver is updated
-  can freeze for several seconds while the driver builds its shaders. It keeps
-  them afterwards.
+- The graphics driver compiles the ray tracing shaders when the tracer starts,
+  which takes several seconds the first time after the game or the driver is
+  updated (about 10 on an RTX 5060) and a fraction of a second after that. With
+  a ray tracing setting on, the game starts the tracer at boot under a
+  "Preparing ray tracing..." message. Turned on from the console or the menus
+  while playing, the wait falls on the first frame that uses it instead.
 - High-poly replacement level models are not in the static world.
 - Semi-transparent surfaces take the shadow of the opaque surface behind them.
 - Only geometry the game draws that frame can cast, as with the shadow map.

@@ -674,7 +674,16 @@ void PcConfig_SaveMapName(const char* mapName);
  * launcher reflects whatever the installed build supports. */
 void PcConfig_SaveKeyValue(const char* key, const char* value);
 
-enum { PC_SIMPLE_CUSTOM = -1, PC_SIMPLE_ORIGINAL = 0, PC_SIMPLE_LOW, PC_SIMPLE_NORMAL, PC_SIMPLE_HIGH, PC_SIMPLE_ULTRA, PC_SIMPLE_COUNT };
+/* RTX Ultra is Ultra with the ray-traced shadows and reflections on. It is
+ * offered only where the ray tracer is built (the Windows desktop build);
+ * PC_SIMPLE_COUNT is the number of presets this build offers. */
+enum { PC_SIMPLE_CUSTOM = -1, PC_SIMPLE_ORIGINAL = 0, PC_SIMPLE_LOW, PC_SIMPLE_NORMAL, PC_SIMPLE_HIGH, PC_SIMPLE_ULTRA,
+       PC_SIMPLE_RTX, PC_SIMPLE_ALL };
+#if defined(_WIN32) && !defined(SH_UWP)
+#define PC_SIMPLE_COUNT PC_SIMPLE_ALL
+#else
+#define PC_SIMPLE_COUNT PC_SIMPLE_RTX
+#endif
 /* The preset the graphics settings match now, or PC_SIMPLE_CUSTOM. */
 int  PcConfig_SimplePresetDetect(void);
 /* Set the graphics settings to a preset and save them. Window mode and size
