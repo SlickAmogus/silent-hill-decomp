@@ -125,6 +125,9 @@ s_PcConfig g_PcConfig = {
     .minimap                 = 0, /* minimap overlay off by default */
     .anisoLevel              = 8,
     .shadowMapSize           = 1024,
+    .rtShadows               = 0,
+    .rtShadowSamples         = 4,
+    .rtShadowSoftness        = 10.0f,
     .minimapCorner           = 0, /* top-left */
     .minimapShape            = 1, /* deprecated; only feeds the old-config migration */
     .configVersion           = 0, /* absent key = pre-versioning; migration runs, then it is stamped */
@@ -1413,6 +1416,20 @@ else if (strcmp(key, "enable_plugins") == 0)
         {
             int v = atoi(value);
             g_PcConfig.shadowMapSize = (v < 256) ? 256 : ((v > 8192) ? 8192 : v);
+        }
+        else if (strcmp(key, "rt_shadows") == 0)
+        {
+            g_PcConfig.rtShadows = atoi(value) ? 1 : 0;
+        }
+        else if (strcmp(key, "rt_shadow_samples") == 0)
+        {
+            int v = atoi(value);
+            g_PcConfig.rtShadowSamples = (v < 1) ? 1 : ((v > 16) ? 16 : v);
+        }
+        else if (strcmp(key, "rt_shadow_softness") == 0)
+        {
+            float v = (float)atof(value);
+            g_PcConfig.rtShadowSoftness = (v < 0.0f) ? 0.0f : ((v > 200.0f) ? 200.0f : v);
         }
         else if (strcmp(key, "fps_display") == 0)
         {

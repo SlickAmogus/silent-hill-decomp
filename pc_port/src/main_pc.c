@@ -1473,6 +1473,9 @@ int main(int argc, char* argv[])
             extern int g_PsyX_ShadowMapSize;
             g_PsyX_ShadowMapSize = g_PcConfig.shadowMapSize;
         }
+        g_PsyX_UseRtShadows     = g_PcConfig.rtShadows;
+        g_PsyX_RtShadowSamples  = g_PcConfig.rtShadowSamples;
+        g_PsyX_RtShadowSoftness = g_PcConfig.rtShadowSoftness;
         g_PsyX_FlashlightIntensityFps = g_PcConfig.flashlightIntensityFps;
         g_PsyX_FlashlightSizeFps      = g_PcConfig.flashlightSizeFps;
         SH_LOG("Effect intensity: flashlight %.2f, post %.2f, tonemap %.2f; flashlight size %.2f",

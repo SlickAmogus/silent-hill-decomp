@@ -2083,6 +2083,37 @@ void Pc_ConsoleExec(const char* line)
         if (arg[0]) g_PsyX_ShadowMapSize = atoi(arg);
         cprintf("flashlight shadow map: %dx%d (256..8192; default 1024)",
                 g_PsyX_ShadowMapSize, g_PsyX_ShadowMapSize);
+    } else if (strcmp(cmd, "RTSHADOWS") == 0) {
+        /* Ray-traced flashlight shadows. The tracer starts on the first frame
+         * that wants it, so the status line may still read "not started". */
+        extern int g_PsyX_UseRtShadows;
+        extern const char* GR_RtShadowStatus(void);
+        if (arg[0]) {
+            g_PcConfig.rtShadows = g_PsyX_UseRtShadows = atoi(arg) ? 1 : 0;
+            PcConfig_SaveKeyValue("rt_shadows", g_PsyX_UseRtShadows ? "1" : "0");
+        }
+        cprintf("ray-traced shadows: %s (%s); needs a flashlight mode with shadows",
+                g_PsyX_UseRtShadows ? "on" : "off", GR_RtShadowStatus());
+    } else if (strcmp(cmd, "RTSAMPLES") == 0) {
+        extern int g_PsyX_RtShadowSamples;
+        if (arg[0]) {
+            char b[16];
+            int v = atoi(arg);
+            g_PcConfig.rtShadowSamples = g_PsyX_RtShadowSamples = (v < 1) ? 1 : ((v > 16) ? 16 : v);
+            snprintf(b, sizeof(b), "%d", g_PsyX_RtShadowSamples);
+            PcConfig_SaveKeyValue("rt_shadow_samples", b);
+        }
+        cprintf("shadow rays per pixel: %d (1..16; default 4)", g_PsyX_RtShadowSamples);
+    } else if (strcmp(cmd, "RTSOFT") == 0) {
+        extern float g_PsyX_RtShadowSoftness;
+        if (arg[0]) {
+            char b[24];
+            float v = (float)atof(arg);
+            g_PcConfig.rtShadowSoftness = g_PsyX_RtShadowSoftness = (v < 0.0f) ? 0.0f : ((v > 200.0f) ? 200.0f : v);
+            snprintf(b, sizeof(b), "%.2f", g_PsyX_RtShadowSoftness);
+            PcConfig_SaveKeyValue("rt_shadow_softness", b);
+        }
+        cprintf("ray-traced shadow softness: %.2f (lens radius; 0 = hard; default 10)", g_PsyX_RtShadowSoftness);
     } else if (strcmp(cmd, "CUTSHIFT") == 0) {
         extern float g_PsxCutsceneVShift;
         if (arg[0]) g_PsxCutsceneVShift = (float)atof(arg);
