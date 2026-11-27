@@ -1,11 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* The match from the opening alley, as a light the player can take out:
  * with the flashlight off and no weapon in hand, a double tap of the light
- * button lights it. It is the alley's own pieces (the raised right arm, the
+ * button lights it (a single tap is the flashlight, half a second later). It is the alley's own pieces (the raised right arm, the
  * flame in the hand, a small warm light), put on top of the room's
  * flashlight-on lighting. The strike animation itself is part of the alley
  * map's animation set and exists nowhere else, so here the arm is raised
  * directly. */
+#include <stdlib.h>
+
 #include "game.h"
 
 #include "bodyprog/bodyprog.h"
@@ -13,19 +15,53 @@
 #include "bodyprog/gfx/world.h"
 #include "bodyprog/screen/screen_data.h"
 #include "main/fileinfo.h"
+#include "bodyprog/sound/sound_system.h"
+#include "pc_ui_sound.h"
 #include "sh_log.h"
 
-extern int  Pc_ScriptOwnsShot(void);
-extern void func_8005DC1C(e_SfxId sfxId, const VECTOR3* pos, q23_8 vol, s32 soundType);
+extern int    Pc_ScriptOwnsShot(void);
+extern short* Pc_SfxOverride_DiscTone(int fileIdx, int prog, int tone, int note, int* outCount, int* outRate);
 
-#define MATCH_TAP_WINDOW Q12(0.4f)
+/* The light button decides what it was once it has been held this long, or
+ * let go for this long: until then a second tap can still make it the match,
+ * and the flashlight stays off. */
+#define MATCH_DECIDE_TIME Q12(0.5f)
 /* The flame's texture is read when the match is taken out; the flame and its
  * light wait this long so they never show the page before it has arrived. */
 #define MATCH_LIGHT_DELAY Q12(0.3f)
 
 static int s_lit      = 0;
-static s32 s_tapTimer = 0; /* time left in which a second tap lights the match */
+static int s_pending  = 0; /* a tap is waiting to become the flashlight or the match */
+static int s_released = 0; /* the waiting tap's button has been let go */
+static s32 s_tapTimer = 0; /* time held, then time since it was let go */
 static s32 s_litTime  = 0;
+
+/* The strike is a sound of the alley's bank alone: in any other map its number
+ * names whatever that map's bank holds in its place. It is read from the
+ * alley's bank on the disc instead, and played outside the game's voices. */
+static void Match_StrikeSound(void)
+{
+    static PcUiSound* s_snd    = NULL;
+    static int        s_tried  = 0;
+    const s_VabInfo*  info     = &g_Vab_InfoTable[Sfx_Unk1356 - Sfx_Base];
+
+    if (!s_tried)
+    {
+        int    count = 0, rate = 0;
+        short* pcm;
+
+        s_tried = 1;
+        pcm     = Pc_SfxOverride_DiscTone(FILE_SND_MEP000_VAB, info->vab_progIdx_2 & 0xFF, info->audioVabIdx,
+                                          info->noteIdx_4, &count, &rate);
+        if (pcm != NULL)
+        {
+            s_snd = PcUiSound_FromPcm(pcm, count, rate);
+            free(pcm);
+        }
+        SH_DBG("[MATCH] strike sound: %d samples at %d Hz%s", count, rate, (s_snd != NULL) ? "" : " (none)");
+    }
+    PcUiSound_PlayGain(s_snd, 0.5f * (float)g_GameWork.config.volumeSe / (float)OPT_SOUND_VOLUME_MAX);
+}
 
 static int Match_Possible(void)
 {
@@ -67,25 +103,57 @@ int Pc_Match_OnLightButton(void)
         Match_PutOut(1);
         return 1;
     }
-    if (s_tapTimer > 0 && Game_FlashlightIsOn() && Match_Possible())
+    /* Turning the flashlight off is at once, as is turning it on where no
+     * match can be taken out (a weapon in hand). */
+    if (Game_FlashlightIsOn() || !Match_Possible())
     {
-        s_tapTimer = 0;
-        s_lit      = 1;
-        s_litTime  = 0;
-        Game_TurnFlashlightOff();
+        s_pending = 0;
+        return 0;
+    }
+    if (s_pending)
+    {
+        s_pending = 0;
+        s_lit     = 1;
+        s_litTime = 0;
         GameFs_FlameGfxLoad();
-        func_8005DC1C(Sfx_Unk1356, &g_SysWork.playerWork.player.position, Q8(0.5f), 0);
+        Match_StrikeSound();
         SH_DBG("[MATCH] lit");
         return 1;
     }
-    s_tapTimer = Game_FlashlightIsOn() ? 0 : MATCH_TAP_WINDOW;
-    return 0;
+    s_pending  = 1;
+    s_released = 0;
+    s_tapTimer = 0;
+    return 1;
+}
+
+/* The waiting tap: it becomes the flashlight when no second tap came. */
+static void Match_PendingUpdate(void)
+{
+    const int held = (g_Controller0->heldBtnFlags & g_GameWorkPtr->config.controllerConfig.light) != 0;
+
+    if (Game_FlashlightIsOn() || g_SysWork.field_2388.isFlashlightUnavailable_16 ||
+        g_SysWork.playerWork.player.health <= Q12(0.0f))
+    {
+        s_pending = 0;
+        return;
+    }
+    if (!held && !s_released)
+    {
+        s_released = 1;
+        s_tapTimer = 0;
+    }
+    s_tapTimer += g_DeltaTimeRaw;
+    if (s_tapTimer >= MATCH_DECIDE_TIME || !Match_Possible())
+    {
+        s_pending = 0;
+        Game_TurnFlashlightOn();
+    }
 }
 
 void Pc_Match_Update(void)
 {
-    if (s_tapTimer > 0)
-        s_tapTimer -= g_DeltaTimeRaw;
+    if (s_pending)
+        Match_PendingUpdate();
     if (!s_lit)
         return;
     if (!Match_Possible() || Pc_ScriptOwnsShot() || g_SysWork.playerWork.player.health <= Q12(0.0f))

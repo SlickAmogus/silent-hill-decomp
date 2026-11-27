@@ -21,6 +21,9 @@ typedef struct PcUiSound PcUiSound;
  * problem; every other call tolerates NULL, so callers need no error path. */
 PcUiSound* PcUiSound_Load(const char* path);
 
+/* The same from 16-bit mono samples already in memory (copied). */
+PcUiSound* PcUiSound_FromPcm(const short* pcm, int sampleCount, int rate);
+
 /* Restart the cue from the beginning. No-op on NULL. */
 void PcUiSound_Play(PcUiSound* snd);
 
