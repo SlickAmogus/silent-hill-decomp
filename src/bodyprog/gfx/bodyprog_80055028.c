@@ -687,7 +687,16 @@ void Gfx_2dEffectsDraw(void) // 0x800550D0
             s_prevDim = dimOn;
         }
 
-        if (dimOn)
+        /* With ray-traced reflections on, the lamp's place and aim are set
+         * for the classic light too: a mirror shows the lamp whichever light
+         * is in use. */
+        extern int g_PsyX_UseRtReflections;
+        extern int g_PsyX_RtLampOn;
+        int        lampOn = g_SysWork.field_2388.isFlashlightOn_15 && !Pc_ScriptOwnsShot() && roomLit &&
+                            (g_PsyX_UsePerPixelFlashlight || g_PsyX_UseRtReflections);
+
+        g_PsyX_RtLampOn = lampOn;
+        if (lampOn)
         {
             s32 lx = Q12_TO_Q8(g_WorldEnvWork.field_60.vx);
             s32 ly = Q12_TO_Q8(g_WorldEnvWork.field_60.vy);
@@ -748,7 +757,7 @@ void Gfx_2dEffectsDraw(void) // 0x800550D0
                 }
             }
 
-            g_PsyX_FlashlightActive = 1;
+            g_PsyX_FlashlightActive = dimOn ? 1 : 0;
             g_PsyX_FlashlightPoint  = 0;
         }
         /* The match Harry lights in the alley (map effects flag bit 3, the one
