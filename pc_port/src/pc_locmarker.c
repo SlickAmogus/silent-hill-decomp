@@ -45,6 +45,16 @@ static int            s_hudRowCount = 0;
 static unsigned char* s_hudImage    = NULL;
 static int            s_hudW = 0, s_hudH = 0;
 static int            s_hudSerial = 0; /* 0 = nothing to show */
+/* A pool texture has no texels in VRAM: the panel draws the GL texture it is
+ * drawn from, the part of it the surface's UVs span. */
+static unsigned       s_hudGlTex = 0;
+static float          s_hudGlUv[4];
+
+unsigned Pc_LocMarker_HudGlTexture(float uv[4])
+{
+    memcpy(uv, s_hudGlUv, sizeof(s_hudGlUv));
+    return s_hudGlTex;
+}
 
 int Pc_LocMarker_Hud(const char** name, const char** rows, int maxRows, const unsigned char** rgba, int* w, int* h)
 {
@@ -77,12 +87,44 @@ static void LocMarker_HudImage(const PsyXPickResult* r)
     free(s_hudImage);
     s_hudImage = NULL;
     s_hudW = s_hudH = 0;
-    if ((r->page & 0x80) || r->uvHi[0] < r->uvLo[0] || r->uvHi[1] < r->uvLo[1])
+    s_hudGlTex = 0;
+    if (r->uvHi[0] < r->uvLo[0] || r->uvHi[1] < r->uvLo[1])
     {
         return;
     }
-    s_hudW     = r->uvHi[0] - r->uvLo[0] + 1;
-    s_hudH     = r->uvHi[1] - r->uvLo[1] + 1;
+    s_hudW = r->uvHi[0] - r->uvLo[0] + 1;
+    s_hudH = r->uvHi[1] - r->uvLo[1] + 1;
+    if (r->pool || (r->clut & 0x8000))
+    {
+        extern int HiresOverride_PoolSlotPeek(int clutWord, unsigned* outGlTexture, int* outNativeW, int* outNativeH,
+                                              unsigned* outStamp);
+        unsigned   stamp = 0;
+        int        nW = 0, nH = 0;
+
+        if (HiresOverride_PoolSlotPeek(r->clut, &s_hudGlTex, &nW, &nH, &stamp) && nW > 0 && nH > 0)
+        {
+            s_hudGlUv[0] = (float)r->uvLo[0] / (float)nW;
+            s_hudGlUv[1] = (float)r->uvLo[1] / (float)nH;
+            s_hudGlUv[2] = (float)(r->uvHi[0] + 1) / (float)nW;
+            s_hudGlUv[3] = (float)(r->uvHi[1] + 1) / (float)nH;
+            if (s_hudGlUv[2] > 1.0f || s_hudGlUv[3] > 1.0f)
+            {
+                s_hudGlUv[0] = s_hudGlUv[1] = 0.0f;
+                s_hudGlUv[2] = s_hudGlUv[3] = 1.0f;
+                s_hudW = nW;
+                s_hudH = nH;
+            }
+            return;
+        }
+        s_hudGlTex = 0;
+        s_hudW = s_hudH = 0;
+        return;
+    }
+    if (r->page & 0x80)
+    {
+        s_hudW = s_hudH = 0;
+        return;
+    }
     s_hudImage = (unsigned char*)malloc((size_t)s_hudW * s_hudH * 4);
     if (s_hudImage == NULL)
     {
@@ -213,7 +255,7 @@ static void LocMarker_Report(const PsyXPickResult* r)
     SH_DBG_ECHO("[LOCMARK] ==================== MARK #%d ====================", s_markCount);
     SH_DBG_ECHO("[LOCMARK] #%d map      : %s (index %d), room %d", s_markCount,
                 MapRegistry_GetName(g_CurrentMapIdx), (int)g_SavegamePtr->mapIdx, (int)g_SavegamePtr->mapRoomIdx);
-    if (r->page & 0x80)
+    if (!r->pool && (r->page & 0x80))
     {
         SH_DBG_ECHO("[LOCMARK] #%d texture  : none (untextured polygon)", s_markCount);
     }
@@ -230,7 +272,12 @@ static void LocMarker_Report(const PsyXPickResult* r)
                         MapRegistry_GetName(g_CurrentMapIdx), r->clut);
         }
     }
-    if (!(r->page & 0x80))
+    if (r->pool)
+    {
+        SH_DBG_ECHO("[LOCMARK] #%d page     : texture pool (not in VRAM), clut word 0x%04X, uv (%d,%d)-(%d,%d)", s_markCount,
+                    r->clut, r->uvLo[0], r->uvLo[1], r->uvHi[0], r->uvHi[1]);
+    }
+    else if (!(r->page & 0x80))
     {
         SH_DBG_ECHO("[LOCMARK] #%d page     : x=%d y=%d %s, clut word 0x%04X (x=%d y=%d), uv (%d,%d)-(%d,%d)%s", s_markCount,
                     (r->page & 0xF) * 64, ((r->page >> 4) & 1) * 256, formatNames[(r->page >> 5) & 3],
@@ -256,13 +303,20 @@ static void LocMarker_Report(const PsyXPickResult* r)
     SH_DBG_ECHO("[LOCMARK] ================== END MARK #%d ==================", s_markCount);
 
     {
-        const int textured = !(r->page & 0x80);
+        const int textured = r->pool || !(r->page & 0x80);
         int       n = 0;
 
         snprintf(s_hudName, sizeof(s_hudName), "%s", !textured ? "untextured" : (named ? name : "not a map texture"));
         snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "mark\t#%d, %s room %d", s_markCount,
                  MapRegistry_GetName(g_CurrentMapIdx), (int)g_SavegamePtr->mapRoomIdx);
-        if (textured)
+        if (r->pool)
+        {
+            snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "page\ttexture pool (not in VRAM)");
+            snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "palette\t0x%04X", r->clut);
+            snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "uv\t(%d,%d)-(%d,%d)", r->uvLo[0], r->uvLo[1], r->uvHi[0],
+                     r->uvHi[1]);
+        }
+        else if (textured)
         {
             snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "page\tx=%d y=%d %s%s", (r->page & 0xF) * 64,
                      ((r->page >> 4) & 1) * 256, formatNames[(r->page >> 5) & 3], r->replaced ? ", replaced" : "");
@@ -294,7 +348,7 @@ static void LocMarker_Report(const PsyXPickResult* r)
     }
 
     snprintf(toast, sizeof(toast), "mark #%d: %s", s_markCount,
-             (r->page & 0x80) ? "untextured" : (named ? name : "not a map texture"));
+             (!r->pool && (r->page & 0x80)) ? "untextured" : (named ? name : "not a map texture"));
     Pc_Console_Print(toast);
 }
 

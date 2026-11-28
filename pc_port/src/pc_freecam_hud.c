@@ -572,10 +572,13 @@ restore:
  * under it, and what the log got. Shares the panel's GL objects and font. */
 static GLuint s_texMarkImg, s_texMarkName, s_texMarkInfo;
 static int    s_markKey, s_markPx, s_markNameW, s_markNameH, s_markInfoW, s_markInfoH;
+static int    s_markOwnImg; /* the image is a texture made here, not the game's own */
+static float  s_markUv[4];
 
 void Pc_LocMarkHud_Draw(void)
 {
     extern int Pc_LocMarker_Hud(const char** name, const char** rows, int maxRows, const unsigned char** rgba, int* w, int* h);
+    extern unsigned Pc_LocMarker_HudGlTexture(float uv[4]);
     extern int g_PcQuickOptionsActive;
     const char*          name = NULL;
     const char*          rows[FCH_ROWS];
@@ -627,11 +630,19 @@ void Pc_LocMarkHud_Draw(void)
     {
         const char* nameRow[1];
 
-        if (s_texMarkImg)  glDeleteTextures(1, &s_texMarkImg);
+        if (s_texMarkImg && s_markOwnImg) glDeleteTextures(1, &s_texMarkImg);
         if (s_texMarkName) glDeleteTextures(1, &s_texMarkName);
         if (s_texMarkInfo) glDeleteTextures(1, &s_texMarkInfo);
         nameRow[0]    = name;
         s_texMarkImg  = (rgba != NULL && imgW > 0 && imgH > 0) ? fch_upload(rgba, imgW, imgH) : 0;
+        s_markOwnImg  = (s_texMarkImg != 0);
+        if (!s_texMarkImg)
+            s_texMarkImg = Pc_LocMarker_HudGlTexture(s_markUv);
+        else
+        {
+            s_markUv[0] = s_markUv[1] = 0.0f;
+            s_markUv[2] = s_markUv[3] = 1.0f;
+        }
         s_texMarkName = fch_bake(nameRow, 1, (float)px * 1.6f, &s_markNameW, &s_markNameH);
         s_texMarkInfo = (count > 0) ? fch_bake(rows, count, (float)px, &s_markInfoW, &s_markInfoH) : 0;
         if (!s_texMarkInfo) s_markInfoW = s_markInfoH = 0;
@@ -659,7 +670,7 @@ void Pc_LocMarkHud_Draw(void)
 #define NY(p_) (-1.0f + 2.0f * (p_) / vpH)
     margin = 0.03f * vpH;
     pad    = 0.012f * vpH;
-    if (s_texMarkImg)
+    if (s_texMarkImg && imgW > 0 && imgH > 0)
     {
         /* Whole texels only would leave a small texture tiny: it is scaled to
          * a fixed share of the screen, unfiltered, its shape kept. */
@@ -678,10 +689,20 @@ void Pc_LocMarkHud_Draw(void)
     top = vpH - margin;
     fch_quad(s_texWhite, NX(x), NY(top), NX(x + boxW), NY(top - boxH), 0.0f, 0.0f, 0.0f, 0.6f);
     y = top - pad;
-    if (s_texMarkImg)
+    if (s_texMarkImg && drawW > 0.0f)
     {
         const float ix = x + (boxW - drawW) * 0.5f;
-        fch_quad(s_texMarkImg, NX(ix), NY(y), NX(ix + drawW), NY(y - drawH), 1.0f, 1.0f, 1.0f, 1.0f);
+        float v[6][4] = {
+            { NX(ix), NY(y), s_markUv[0], s_markUv[1] },                 { NX(ix), NY(y - drawH), s_markUv[0], s_markUv[3] },
+            { NX(ix + drawW), NY(y), s_markUv[2], s_markUv[1] },         { NX(ix + drawW), NY(y), s_markUv[2], s_markUv[1] },
+            { NX(ix), NY(y - drawH), s_markUv[0], s_markUv[3] },         { NX(ix + drawW), NY(y - drawH), s_markUv[2], s_markUv[3] },
+        };
+        /* Behind it, so a texture with clear texels shows them as holes. */
+        fch_quad(s_texWhite, NX(ix), NY(y), NX(ix + drawW), NY(y - drawH), 0.1f, 0.1f, 0.1f, 1.0f);
+        glUniform4f(s_locColor, 1.0f, 1.0f, 1.0f, 1.0f);
+        glBindTexture(GL_TEXTURE_2D, s_texMarkImg);
+        glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(v), v);
+        glDrawArrays(GL_TRIANGLES, 0, 6);
         y -= drawH + pad;
     }
     {
