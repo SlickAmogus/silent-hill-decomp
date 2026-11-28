@@ -2301,6 +2301,7 @@ void DbgOverlay_Render(void)
 
     /* Free camera controls panel, same self-contained-GL arrangement. */
     { extern void Pc_FreeCamHud_Draw(void); Pc_FreeCamHud_Draw(); }
+    { extern void Pc_LocMarkHud_Draw(void); Pc_LocMarkHud_Draw(); }
 
     /* FPS counter (Debug Actions > FPS Display), same GL objects as the panel;
      * drawn before the quick menu so the menu stays on top. */

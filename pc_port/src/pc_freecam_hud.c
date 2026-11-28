@@ -567,3 +567,143 @@ restore:
     if (prevDepth) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
     if (prevCull) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
 }
+
+/* The location marker's last mark, top right: the picked texture, its name
+ * under it, and what the log got. Shares the panel's GL objects and font. */
+static GLuint s_texMarkImg, s_texMarkName, s_texMarkInfo;
+static int    s_markKey, s_markPx, s_markNameW, s_markNameH, s_markInfoW, s_markInfoH;
+
+void Pc_LocMarkHud_Draw(void)
+{
+    extern int Pc_LocMarker_Hud(const char** name, const char** rows, int maxRows, const unsigned char** rgba, int* w, int* h);
+    extern int g_PcQuickOptionsActive;
+    const char*          name = NULL;
+    const char*          rows[FCH_ROWS];
+    const unsigned char* rgba = NULL;
+    int                  imgW = 0, imgH = 0, key, count, px;
+    GLint                vp[4];
+    float                vpW, vpH, margin, pad, boxW, boxH, x, top, drawW = 0.0f, drawH = 0.0f, y;
+    GLint      prevProg = 0, prevVao = 0, prevBuf = 0, prevTex = 0, prevUnit = GL_TEXTURE0, prevAlign = 4;
+    GLint      prevSrcRgb = GL_ONE, prevDstRgb = GL_ZERO, prevSrcA = GL_ONE, prevDstA = GL_ZERO;
+    GLint      prevEqRgb = GL_FUNC_ADD, prevEqA = GL_FUNC_ADD;
+    GLboolean  prevBlend, prevDepth, prevCull;
+
+    key = Pc_LocMarker_Hud(&name, rows, FCH_ROWS, &rgba, &imgW, &imgH);
+    if (key == 0 || g_PcQuickOptionsActive || !s_fontOk || g_GameWork.gameState != GameState_InGame)
+        return;
+    count = key & 15;
+
+    glGetIntegerv(GL_VIEWPORT, vp);
+    if (vp[2] <= 0 || vp[3] <= 0)
+        return;
+    vpW = (float)vp[2];
+    vpH = (float)vp[3];
+
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prevProg);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prevVao);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &prevBuf);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &prevUnit);
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevTex);
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &prevAlign);
+    glGetIntegerv(GL_BLEND_SRC_RGB, &prevSrcRgb);
+    glGetIntegerv(GL_BLEND_DST_RGB, &prevDstRgb);
+    glGetIntegerv(GL_BLEND_SRC_ALPHA, &prevSrcA);
+    glGetIntegerv(GL_BLEND_DST_ALPHA, &prevDstA);
+    glGetIntegerv(GL_BLEND_EQUATION_RGB, &prevEqRgb);
+    glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &prevEqA);
+    prevBlend = glIsEnabled(GL_BLEND);
+    prevDepth = glIsEnabled(GL_DEPTH_TEST);
+    prevCull  = glIsEnabled(GL_CULL_FACE);
+
+    if (!s_glReady)
+        fch_gl_init();
+    if (s_glReady != 1)
+        goto restore;
+
+    px = (int)(0.02f * vpH);
+    if (px < 12) px = 12;
+    if (key != s_markKey || px != s_markPx)
+    {
+        const char* nameRow[1];
+
+        if (s_texMarkImg)  glDeleteTextures(1, &s_texMarkImg);
+        if (s_texMarkName) glDeleteTextures(1, &s_texMarkName);
+        if (s_texMarkInfo) glDeleteTextures(1, &s_texMarkInfo);
+        nameRow[0]    = name;
+        s_texMarkImg  = (rgba != NULL && imgW > 0 && imgH > 0) ? fch_upload(rgba, imgW, imgH) : 0;
+        s_texMarkName = fch_bake(nameRow, 1, (float)px * 1.6f, &s_markNameW, &s_markNameH);
+        s_texMarkInfo = (count > 0) ? fch_bake(rows, count, (float)px, &s_markInfoW, &s_markInfoH) : 0;
+        if (!s_texMarkInfo) s_markInfoW = s_markInfoH = 0;
+        s_markKey = key;
+        s_markPx  = px;
+    }
+    if (!s_texMarkName)
+        goto restore;
+
+    glUseProgram(s_prog);
+    glBindVertexArray(s_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, s_vbo);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)(2 * sizeof(float)));
+    glUniform1i(s_locTex, 0);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glBlendEquation(GL_FUNC_ADD);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+
+#define NX(p_) (-1.0f + 2.0f * (p_) / vpW)
+#define NY(p_) (-1.0f + 2.0f * (p_) / vpH)
+    margin = 0.03f * vpH;
+    pad    = 0.012f * vpH;
+    if (s_texMarkImg)
+    {
+        /* Whole texels only would leave a small texture tiny: it is scaled to
+         * a fixed share of the screen, unfiltered, its shape kept. */
+        const float side  = 0.26f * vpH;
+        const float scale = (imgW >= imgH) ? side / (float)imgW : side / (float)imgH;
+        drawW = (float)imgW * scale;
+        drawH = (float)imgH * scale;
+    }
+    boxW = drawW;
+    if ((float)s_markNameW > boxW) boxW = (float)s_markNameW;
+    if ((float)s_markInfoW > boxW) boxW = (float)s_markInfoW;
+    boxH = drawH + (drawH > 0.0f ? pad : 0.0f) + (float)s_markNameH + (s_markInfoH ? pad * 0.5f + (float)s_markInfoH : 0.0f);
+    boxW += 2 * pad;
+    boxH += 2 * pad;
+    x   = vpW - margin - boxW;
+    top = vpH - margin;
+    fch_quad(s_texWhite, NX(x), NY(top), NX(x + boxW), NY(top - boxH), 0.0f, 0.0f, 0.0f, 0.6f);
+    y = top - pad;
+    if (s_texMarkImg)
+    {
+        const float ix = x + (boxW - drawW) * 0.5f;
+        fch_quad(s_texMarkImg, NX(ix), NY(y), NX(ix + drawW), NY(y - drawH), 1.0f, 1.0f, 1.0f, 1.0f);
+        y -= drawH + pad;
+    }
+    {
+        const float nx = x + (boxW - (float)s_markNameW) * 0.5f;
+        fch_quad(s_texMarkName, NX(nx), NY(y), NX(nx + s_markNameW), NY(y - s_markNameH), 1.0f, 1.0f, 1.0f, 1.0f);
+        y -= (float)s_markNameH + pad * 0.5f;
+    }
+    if (s_texMarkInfo)
+        fch_quad(s_texMarkInfo, NX(x + pad), NY(y), NX(x + pad + s_markInfoW), NY(y - s_markInfoH), 1.0f, 1.0f, 1.0f, 0.95f);
+#undef NX
+#undef NY
+
+restore:
+    glBindVertexArray((GLuint)prevVao);
+    glBindBuffer(GL_ARRAY_BUFFER, (GLuint)prevBuf);
+    glBindTexture(GL_TEXTURE_2D, (GLuint)prevTex);
+    glActiveTexture((GLenum)prevUnit);
+    glUseProgram((GLuint)prevProg);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, prevAlign);
+    glBlendFuncSeparate((GLenum)prevSrcRgb, (GLenum)prevDstRgb, (GLenum)prevSrcA, (GLenum)prevDstA);
+    glBlendEquationSeparate((GLenum)prevEqRgb, (GLenum)prevEqA);
+    if (prevBlend) glEnable(GL_BLEND); else glDisable(GL_BLEND);
+    if (prevDepth) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
+    if (prevCull) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
+}

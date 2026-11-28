@@ -7,6 +7,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <SDL.h>
@@ -34,6 +35,96 @@ int g_PcLocationMarker = 0;
 
 static int s_markCount = 0;
 
+/* The last mark, for the panel in the corner of the screen (pc_freecam_hud.c):
+ * the texture as the game holds it and the lines the log got, so one
+ * screenshot carries the surface and what it is. */
+#define LOCMARK_HUD_ROWS 7
+static char           s_hudName[48];
+static char           s_hudRows[LOCMARK_HUD_ROWS][160];
+static int            s_hudRowCount = 0;
+static unsigned char* s_hudImage    = NULL;
+static int            s_hudW = 0, s_hudH = 0;
+static int            s_hudSerial = 0; /* 0 = nothing to show */
+
+int Pc_LocMarker_Hud(const char** name, const char** rows, int maxRows, const unsigned char** rgba, int* w, int* h)
+{
+    int i;
+
+    if (!g_PcLocationMarker || s_hudSerial == 0)
+    {
+        return 0;
+    }
+    *name = s_hudName;
+    for (i = 0; i < s_hudRowCount && i < maxRows; i++)
+    {
+        rows[i] = s_hudRows[i];
+    }
+    *rgba = s_hudImage;
+    *w    = s_hudW;
+    *h    = s_hudH;
+    return (s_hudSerial << 4) | i;
+}
+
+/* The picked texture out of VRAM, through its palette, as the PS1 decodes it. */
+static void LocMarker_HudImage(const PsyXPickResult* r)
+{
+    extern unsigned short PsyX_VramRead(int x, int y);
+    const int pageX = (r->page & 0xF) * 64, pageY = ((r->page >> 4) & 1) * 256;
+    const int fmt   = (r->page >> 5) & 3;
+    const int clutX = (r->clut & 0x3F) * 16, clutY = (r->clut >> 6) & 0x3FF;
+    int       u, v;
+
+    free(s_hudImage);
+    s_hudImage = NULL;
+    s_hudW = s_hudH = 0;
+    if ((r->page & 0x80) || r->uvHi[0] < r->uvLo[0] || r->uvHi[1] < r->uvLo[1])
+    {
+        return;
+    }
+    s_hudW     = r->uvHi[0] - r->uvLo[0] + 1;
+    s_hudH     = r->uvHi[1] - r->uvLo[1] + 1;
+    s_hudImage = (unsigned char*)malloc((size_t)s_hudW * s_hudH * 4);
+    if (s_hudImage == NULL)
+    {
+        s_hudW = s_hudH = 0;
+        return;
+    }
+    for (v = 0; v < s_hudH; v++)
+    {
+        for (u = 0; u < s_hudW; u++)
+        {
+            const int      tu = r->uvLo[0] + u, tv = r->uvLo[1] + v;
+            unsigned short word;
+            unsigned char* px = &s_hudImage[(v * s_hudW + u) * 4];
+
+            if (fmt == 0)
+            {
+                word = PsyX_VramRead(clutX + ((PsyX_VramRead(pageX + (tu >> 2), pageY + tv) >> ((tu & 3) * 4)) & 0xF), clutY);
+            }
+            else if (fmt == 1)
+            {
+                word = PsyX_VramRead(clutX + ((PsyX_VramRead(pageX + (tu >> 1), pageY + tv) >> ((tu & 1) * 8)) & 0xFF), clutY);
+            }
+            else
+            {
+                word = PsyX_VramRead(pageX + tu, pageY + tv);
+            }
+            if (word == 0)
+            {
+                /* A hole: a dark checker, so cut-outs read as cut-outs. */
+                px[0] = px[1] = px[2] = (((u >> 2) ^ (v >> 2)) & 1) ? 40 : 24;
+            }
+            else
+            {
+                px[0] = (unsigned char)((word & 31) * 255 / 31);
+                px[1] = (unsigned char)(((word >> 5) & 31) * 255 / 31);
+                px[2] = (unsigned char)(((word >> 10) & 31) * 255 / 31);
+            }
+            px[3] = 255;
+        }
+    }
+}
+
 int Pc_LocMarker_WantsCursor(void)
 {
     return g_PcLocationMarker && !(SDL_GetMouseState(NULL, NULL) & SDL_BUTTON(SDL_BUTTON_RIGHT));
@@ -52,6 +143,7 @@ void Pc_LocMarker_Set(int on)
         /* A mark that is not in the log file is no use to anyone. */
         Sh_LogSetEnabled(1);
         Pc_FreeCam_Set(1);
+        s_hudSerial = 0;
         SH_DBG_ECHO("[LOCMARK] location marker ON: left click a surface to log it, hold right mouse to look, WASD to fly");
     }
     else
@@ -162,6 +254,44 @@ static void LocMarker_Report(const PsyXPickResult* r)
         SH_DBG_ECHO("[LOCMARK] #%d position : unknown (this polygon carries no 3D position)", s_markCount);
     }
     SH_DBG_ECHO("[LOCMARK] ================== END MARK #%d ==================", s_markCount);
+
+    {
+        const int textured = !(r->page & 0x80);
+        int       n = 0;
+
+        snprintf(s_hudName, sizeof(s_hudName), "%s", !textured ? "untextured" : (named ? name : "not a map texture"));
+        snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "mark\t#%d, %s room %d", s_markCount,
+                 MapRegistry_GetName(g_CurrentMapIdx), (int)g_SavegamePtr->mapRoomIdx);
+        if (textured)
+        {
+            snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "page\tx=%d y=%d %s%s", (r->page & 0xF) * 64,
+                     ((r->page >> 4) & 1) * 256, formatNames[(r->page >> 5) & 3], r->replaced ? ", replaced" : "");
+            snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "palette\t0x%04X (x=%d y=%d)", r->clut, (r->clut & 0x3F) * 16,
+                     (r->clut >> 6) & 0x3FF);
+            snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "uv\t(%d,%d)-(%d,%d)", r->uvLo[0], r->uvLo[1], r->uvHi[0],
+                     r->uvHi[1]);
+        }
+        snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "surface\t%s, colour (%d,%d,%d), reflective: %s",
+                 blendNames[(r->blend >= 0 && r->blend < 5) ? r->blend : 0], r->rgb[0], r->rgb[1], r->rgb[2],
+                 (r->reflect > 0.0f) ? "yes" : "no");
+        if (r->hasView && LocMarker_ViewToWorld(r->view, world))
+        {
+            snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "position\t%.2f, %.2f, %.2f m", world[0] / 256.0,
+                     world[1] / 256.0, world[2] / 256.0);
+        }
+        if (textured && named)
+        {
+            snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "rt_materials\t%s 0.6", name);
+        }
+        else if (textured && ((r->page >> 5) & 3) < 2)
+        {
+            snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "rt_materials\tclut %s 0x%04X 0.6",
+                     MapRegistry_GetName(g_CurrentMapIdx), r->clut);
+        }
+        s_hudRowCount = n;
+        LocMarker_HudImage(r);
+        s_hudSerial++;
+    }
 
     snprintf(toast, sizeof(toast), "mark #%d: %s", s_markCount,
              (r->page & 0x80) ? "untextured" : (named ? name : "not a map texture"));
