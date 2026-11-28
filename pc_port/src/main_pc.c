@@ -1486,13 +1486,15 @@ int main(int argc, char* argv[])
             extern int g_PsyX_ShadowMapSize;
             g_PsyX_ShadowMapSize = g_PcConfig.shadowMapSize;
         }
-        g_PsyX_UseRtShadows     = g_PcConfig.rtShadows;
-        g_PsyX_UseRtReflections = g_PcConfig.rtReflections;
+        {
+            extern void Pc_Rt_ApplyConfig(void);
+            Pc_Rt_ApplyConfig();
+        }
         /* The graphics driver builds the ray tracing shaders when the tracer
          * starts, which can take several seconds the first time after an
          * update. Better here, under a message, than as a freeze on the first
          * frame of play. Nothing happens for a player with both settings off. */
-        if (g_PcConfig.rtShadows || g_PcConfig.rtReflections)
+        if (g_PcConfig.rtShadows || g_PcConfig.rtReflections || g_PcConfig.rtAo)
         {
             extern void DbgOverlay_BootMessage(const char* line);
             if (g_grActiveBackend == PSYX_BACKEND_GL)
@@ -1505,8 +1507,6 @@ int main(int argc, char* argv[])
             extern void Pc_Rt_MaterialsLoad(void);
             Pc_Rt_MaterialsLoad();
         }
-        g_PsyX_RtShadowSamples  = g_PcConfig.rtShadowSamples;
-        g_PsyX_RtShadowSoftness = g_PcConfig.rtShadowSoftness;
         g_PsyX_FlashlightIntensityFps = g_PcConfig.flashlightIntensityFps;
         g_PsyX_FlashlightSizeFps      = g_PcConfig.flashlightSizeFps;
         SH_LOG("Effect intensity: flashlight %.2f, post %.2f, tonemap %.2f; flashlight size %.2f",

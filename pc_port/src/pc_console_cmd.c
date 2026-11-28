@@ -570,6 +570,8 @@ static const char* const HELP_LINES[] = {
     " freecam [0|1]  free camera (mouse look, WASD, Space/C)",
     " locationmarker free camera + pointer: click logs the surface",
     " rtreflections [0|1]  ray-traced reflections (rtmaterials)",
+    " rtao [0|1 | strength rays radius]  ray-traced ambient occlusion",
+    " rthalf [0|1]         ray tracing at half size (faster)",
     " collvis [0|1]  collision visualizer panel",
     " fastforward [0|1] / ff   speed the game up",
     " wireframe [0|1] / notex [0|1]   render debug",
@@ -2122,6 +2124,47 @@ void Pc_ConsoleExec(const char* line)
         }
         cprintf("ray-traced shadows: %s (%s); needs a flashlight mode with shadows",
                 g_PsyX_UseRtShadows ? "on" : "off", GR_RtShadowStatus());
+    } else if (strcmp(cmd, "RTAO") == 0) {
+        /* Ray-traced ambient occlusion: "rtao 0|1", or "rtao <strength 0..1> [rays 1..16] [radius]". */
+        extern void        Pc_Rt_ApplyConfig(void);
+        extern const char* GR_RtShadowStatus(void);
+        if (arg[0]) {
+            float strength = -1.0f, radius = -1.0f;
+            int   rays = -1;
+            char  b[16];
+            int   n = sscanf(arg, "%f %d %f", &strength, &rays, &radius);
+            if (n >= 1 && (strcmp(arg, "0") == 0 || strcmp(arg, "1") == 0)) {
+                g_PcConfig.rtAo = atoi(arg);
+            } else if (n >= 1) {
+                g_PcConfig.rtAo         = 1;
+                g_PcConfig.rtAoStrength = (strength < 0.0f) ? 0.0f : ((strength > 1.0f) ? 1.0f : strength);
+                snprintf(b, sizeof(b), "%.2f", g_PcConfig.rtAoStrength);
+                PcConfig_SaveKeyValue("rt_ao_strength", b);
+                if (n >= 2) {
+                    g_PcConfig.rtAoSamples = (rays < 1) ? 1 : ((rays > 16) ? 16 : rays);
+                    snprintf(b, sizeof(b), "%d", g_PcConfig.rtAoSamples);
+                    PcConfig_SaveKeyValue("rt_ao_samples", b);
+                }
+                if (n >= 3) {
+                    g_PcConfig.rtAoRadius = (radius < 8.0f) ? 8.0f : ((radius > 2000.0f) ? 2000.0f : radius);
+                    snprintf(b, sizeof(b), "%.0f", g_PcConfig.rtAoRadius);
+                    PcConfig_SaveKeyValue("rt_ao_radius", b);
+                }
+            }
+            PcConfig_SaveKeyValue("rt_ao", g_PcConfig.rtAo ? "1" : "0");
+            Pc_Rt_ApplyConfig();
+        }
+        cprintf("ray-traced ambient occlusion: %s, strength %.2f, %d rays, radius %.0f (%s)",
+                g_PcConfig.rtAo ? "on" : "off", g_PcConfig.rtAoStrength, g_PcConfig.rtAoSamples, g_PcConfig.rtAoRadius,
+                GR_RtShadowStatus());
+    } else if (strcmp(cmd, "RTHALF") == 0) {
+        extern void Pc_Rt_ApplyConfig(void);
+        if (arg[0]) {
+            g_PcConfig.rtHalfRes = atoi(arg) ? 1 : 0;
+            PcConfig_SaveKeyValue("rt_half_resolution", g_PcConfig.rtHalfRes ? "1" : "0");
+            Pc_Rt_ApplyConfig();
+        }
+        cprintf("ray tracing at half size: %s", g_PcConfig.rtHalfRes ? "on" : "off");
     } else if (strcmp(cmd, "RTSAMPLES") == 0) {
         extern int g_PsyX_RtShadowSamples;
         if (arg[0]) {

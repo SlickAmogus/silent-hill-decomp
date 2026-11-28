@@ -636,6 +636,21 @@ static void Rt_WorldUpdate(void)
     PsyX_RT_SetWorldToView(m);
 }
 
+/* The ray tracing settings as the renderer reads them, from the config: at
+ * start-up, and whenever a preset or a console command changes them. */
+void Pc_Rt_ApplyConfig(void)
+{
+    g_PsyX_UseRtShadows     = g_PcConfig.rtShadows;
+    g_PsyX_UseRtReflections = g_PcConfig.rtReflections;
+    g_PsyX_UseRtAo          = g_PcConfig.rtAo;
+    g_PsyX_RtAoSamples      = g_PcConfig.rtAoSamples;
+    g_PsyX_RtAoStrength     = g_PcConfig.rtAoStrength;
+    g_PsyX_RtAoRadius       = g_PcConfig.rtAoRadius;
+    g_PsyX_RtScaleDiv       = g_PcConfig.rtHalfRes ? 2 : 1;
+    g_PsyX_RtShadowSamples  = g_PcConfig.rtShadowSamples;
+    g_PsyX_RtShadowSoftness = g_PcConfig.rtShadowSoftness;
+}
+
 void Pc_Rt_FrameUpdate(void)
 {
     s_RtReflectiveSet set;

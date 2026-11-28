@@ -35,11 +35,11 @@ public partial class Form1
     private readonly Dictionary<Control, SimpleHome> _simpleHomes = new Dictionary<Control, SimpleHome>();
 
     private const string SimpleTitle = "SILENT HILL PC";
-    private const int SimpleCustom = 6; // the list's last row; never clicked, only shown
+    private const int SimpleCustom = 8; // the list's last row; never clicked, only shown
     private static readonly string[] SimplePresetNames =
     {
         "Original", "Enhanced: Low Spec", "Enhanced: Normal", "Enhanced: High Quality", "Enhanced: Ultra Quality",
-        "Enhanced: RTX Ultra", "Custom",
+        "Enhanced: RTX Normal", "Enhanced: RTX High", "Enhanced: RTX Ultra", "Custom",
     };
     private static readonly string[] SimplePresetAbout =
     {
@@ -48,7 +48,9 @@ public partial class Form1
         "Desktop resolution, no FPS limit, 2x antialiasing, sharper textures and flashlight shadows.",
         "4x antialiasing and the modern flashlight with detailed shadows.",
         "8x antialiasing, the highest shadow detail and the whole town in view through thinner fog. For powerful graphics cards.",
-        "Ultra Quality with ray-traced flashlight shadows and reflections. For graphics cards with ray tracing.",
+        "Normal with ray-traced shadows, reflections and ambient occlusion at half resolution. For any graphics card with ray tracing.",
+        "High Quality with ray tracing at full resolution.",
+        "Ultra Quality with ray tracing at full resolution and the most rays. For powerful graphics cards with ray tracing.",
         "Settings changed in Advanced mode or in the game.",
     };
 
@@ -397,8 +399,13 @@ public partial class Form1
 
     // ---- presets: the same table as the game's PcConfig_SimplePresetValues ----
 
+    // The RTX presets are Normal, High and Ultra with ray tracing on.
+    private static int SimpleRtLevel(int id) { return id >= 5 && id <= 7 ? id - 4 : 0; }
+
     private static Dictionary<string, string> SimplePresetValues(int id)
     {
+        int rt = SimpleRtLevel(id);
+        if (rt > 0) id = rt + 1;
         var v = new Dictionary<string, string>
         {
             { "disable_culling", "0" }, { "preload_chunks", "1" },
@@ -412,14 +419,14 @@ public partial class Form1
         }
         else
         {
-            string[] filter = { "0", "1", "4", "5", "6", "6" }, msaa = { "0", "0", "2", "4", "8", "8" };
-            string[] flash = { "0", "0", "1", "3", "3", "3" }, shadow = { "1024", "512", "2048", "4096", "8192", "8192" };
+            string[] filter = { "0", "1", "4", "5", "6" }, msaa = { "0", "0", "2", "4", "8" };
+            string[] flash = { "0", "0", "1", "3", "3" }, shadow = { "1024", "512", "2048", "4096", "8192" };
             v["native_resolution"] = "0"; v["vsync"] = "1"; v["fps_cap"] = "0"; v["use_pgxp"] = "1";
             v["bullet_decals"] = "1"; v["widescreen_mode"] = "1"; v["menu_pillarbox"] = "1";
             v["texture_filter"] = filter[id]; v["msaa"] = msaa[id];
             if (id >= 4)
             {
-                // Ultra thins the fog and draws the whole town through it; RTX Ultra is Ultra plus ray tracing.
+                // Ultra thins the fog and draws the whole town through it.
                 v["fog_strength"] = "0.95"; v["whole_map_exteriors"] = "1"; v["world_visibility"] = "1";
             }
             v["flashlight_mode"] = flash[id]; v["shadow_resolution"] = shadow[id];
@@ -431,9 +438,17 @@ public partial class Form1
         v["per_pixel_lighting"]    = id >= 2 ? "1" : "0";
         v["chara_per_pixel_light"] = id >= 2 ? "1" : "0";
         if (id >= 3) v["hero_light"] = "2";
-        // Ray-traced shadows and reflections: RTX Ultra alone.
-        v["rt_shadows"]     = id == 5 ? "1" : "0";
-        v["rt_reflections"] = id == 5 ? "1" : "0";
+        // Ray-traced shadows, reflections and ambient occlusion: the RTX presets.
+        // Half size and few rays on RTX Normal, the full picture above it.
+        v["rt_shadows"]     = rt > 0 ? "1" : "0";
+        v["rt_reflections"] = rt > 0 ? "1" : "0";
+        v["rt_ao"]          = rt > 0 ? "1" : "0";
+        if (rt > 0)
+        {
+            v["rt_half_resolution"] = rt == 1 ? "1" : "0";
+            v["rt_shadow_samples"]  = rt == 1 ? "2" : (rt == 2 ? "4" : "8");
+            v["rt_ao_samples"]      = rt == 1 ? "3" : (rt == 2 ? "4" : "8");
+        }
         return v;
     }
 
@@ -446,7 +461,8 @@ public partial class Form1
         { "shadow_resolution", "1024" }, { "bullet_decals", "0" }, { "widescreen_mode", "1" }, { "menu_pillarbox", "1" },
         { "fog_strength", "1.10" }, { "whole_map_exteriors", "2" }, { "world_visibility", "1" },
         { "per_pixel_lighting", "0" }, { "chara_per_pixel_light", "1" }, { "hero_light", "2" },
-        { "rt_shadows", "0" }, { "rt_reflections", "0" },
+        { "rt_shadows", "0" }, { "rt_reflections", "0" }, { "rt_ao", "0" }, { "rt_half_resolution", "0" },
+        { "rt_shadow_samples", "4" }, { "rt_ao_samples", "4" },
     };
 
     private static double SimpleNumber(string s)
@@ -473,7 +489,7 @@ public partial class Form1
                 // needs it not switched off.
                 if (kv.Key == "whole_map_exteriors")
                 {
-                    if (id >= 4 && config.Get(kv.Key, "2").Trim() == "0") { same = false; break; }
+                    if ((id == 4 || id == 7) && config.Get(kv.Key, "2").Trim() == "0") { same = false; break; }
                     continue;
                 }
                 double have = SimpleNumber(config.Get(kv.Key, SimpleDefaults[kv.Key]));
@@ -488,7 +504,7 @@ public partial class Form1
     {
         foreach (var kv in SimplePresetValues(id)) config.Set(kv.Key, kv.Value);
         // Ray tracing runs beside the native OpenGL renderer only.
-        if (id == 5) config.Set("renderer", "gl");
+        if (SimpleRtLevel(id) > 0) config.Set("renderer", "gl");
         // Not part of the preset's match: the scale stays the player's to change.
         // Low Spec renders a 1080p screen at 0.7.
         config.Set("render_scale", id == 1 && Screen.PrimaryScreen.Bounds.Height == 1080 ? "0.70" : "1.00");

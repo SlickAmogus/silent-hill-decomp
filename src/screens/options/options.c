@@ -203,7 +203,7 @@ static const char* const LBL_FLMODE[] = { "Classic", "C_+_Shadows", "Modern", "M
 static const char* const LBL_MMCNR[]  = { "Top_L", "Top_R", "Bottom_L", "Bottom_R" };
 static const char* const LBL_MMMODE[] = { "Off", "Square", "Circle" };
 static const char* const LBL_WHZ[]    = { "30_Hz", "60_Hz" };
-static const char* const LBL_PRESET[PC_SIMPLE_ALL + 1] = { "Custom", "Original", "Low_Spec", "Normal", "High", "Ultra", "RTX_Ultra" };
+static const char* const LBL_PRESET[PC_SIMPLE_ALL + 1] = { "Custom", "Original", "Low_Spec", "Normal", "High", "Ultra", "RTX_Normal", "RTX_High", "RTX_Ultra" };
 
 static const int RES_W[] = { 640, 1280, 1366, 1600, 1920, 2560, 3840 };
 static const int RES_H[] = { 480,  720,  768,  900, 1080, 1440, 2160 };
@@ -816,9 +816,8 @@ static void PcOpt_PresetStep(int dir)
 
     PcConfig_SimplePresetApply(next);
     {
-        extern int g_PsyX_UseRtShadows, g_PsyX_UseRtReflections;
-        g_PsyX_UseRtShadows     = g_PcConfig.rtShadows;
-        g_PsyX_UseRtReflections = g_PcConfig.rtReflections;
+        extern void Pc_Rt_ApplyConfig(void);
+        Pc_Rt_ApplyConfig();
     }
     PcOpt_FilterApply(g_PcConfig.textureFilter);
     g_PsxUsePgxp         = g_PcConfig.usePgxp;
@@ -927,7 +926,7 @@ const char* PcOpt_QuickExtraLabel(int which, char* buf, int bufsz)
     case QO_X_PRESET: {
         static const char* const names[PC_SIMPLE_ALL + 1] = {
             "Custom", "Original", "Enhanced: Low Spec", "Enhanced: Normal", "Enhanced: High Quality",
-            "Enhanced: Ultra Quality", "Enhanced: RTX Ultra" };
+            "Enhanced: Ultra Quality", "Enhanced: RTX Normal", "Enhanced: RTX High", "Enhanced: RTX Ultra" };
         return Pc_LangQuick(names[PcConfig_SimplePresetDetect() + 1]);
     }
     case QO_X_SDITHER:

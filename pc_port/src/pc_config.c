@@ -129,6 +129,11 @@ s_PcConfig g_PcConfig = {
     .shadowMapSize           = 1024,
     .rtShadows               = 0,
     .rtReflections           = 0,
+    .rtAo                    = 0,
+    .rtAoSamples             = 4,
+    .rtAoStrength            = 0.8f,
+    .rtAoRadius              = 256.0f,
+    .rtHalfRes               = 0,
     .rtShadowSamples         = 4,
     .rtShadowSoftness        = 10.0f,
     .minimapCorner           = 0, /* top-left */
@@ -1432,6 +1437,29 @@ else if (strcmp(key, "enable_plugins") == 0)
         {
             g_PcConfig.rtReflections = atoi(value) ? 1 : 0;
         }
+        else if (strcmp(key, "rt_ao") == 0)
+        {
+            g_PcConfig.rtAo = atoi(value) ? 1 : 0;
+        }
+        else if (strcmp(key, "rt_ao_samples") == 0)
+        {
+            int v = atoi(value);
+            g_PcConfig.rtAoSamples = (v < 1) ? 1 : ((v > 16) ? 16 : v);
+        }
+        else if (strcmp(key, "rt_ao_strength") == 0)
+        {
+            float v = (float)atof(value);
+            g_PcConfig.rtAoStrength = (v < 0.0f) ? 0.0f : ((v > 1.0f) ? 1.0f : v);
+        }
+        else if (strcmp(key, "rt_ao_radius") == 0)
+        {
+            float v = (float)atof(value);
+            g_PcConfig.rtAoRadius = (v < 8.0f) ? 8.0f : ((v > 2000.0f) ? 2000.0f : v);
+        }
+        else if (strcmp(key, "rt_half_resolution") == 0)
+        {
+            g_PcConfig.rtHalfRes = atoi(value) ? 1 : 0;
+        }
         else if (strcmp(key, "rt_shadow_samples") == 0)
         {
             int v = atoi(value);
@@ -1852,11 +1880,24 @@ static void PcConfig_SimpleNewPlayer(void)
 }
 
 /* hero: -1 = the preset leaves Hero Light alone. */
-typedef struct { int native, vsync, fps, filter, msaa, pgxp, flash, shadow, decals, town, preload, pplight, charaPp, hero, rt; float fog; } SimplePreset;
+/* rt: 0 = no ray tracing, else its level, with rtHalf, rtRays (shadow) and rtAoRays. */
+typedef struct { int native, vsync, fps, filter, msaa, pgxp, flash, shadow, decals, town, preload, pplight, charaPp, hero, rt, rtHalf, rtRays, rtAoRays; float fog; } SimplePreset;
 
 static void PcConfig_SimplePresetValues(int p, SimplePreset* v)
 {
     const s_PcConfig* d = &s_PcConfigDefaults;
+    /* An RTX preset is one of the ordinary ones with ray tracing on: half
+     * size and few rays on Normal, the full picture above it. */
+    const int rt = (p == PC_SIMPLE_RTX_NORMAL) ? 1 : ((p == PC_SIMPLE_RTX_HIGH) ? 2 : ((p == PC_SIMPLE_RTX) ? 3 : 0));
+    static const struct { int half, rays, aoRays; } rtq[4] = { { 0, 4, 4 }, { 1, 2, 3 }, { 0, 4, 4 }, { 0, 8, 8 } };
+
+    if (rt == 1) p = PC_SIMPLE_NORMAL;
+    if (rt == 2) p = PC_SIMPLE_HIGH;
+    if (rt == 3) p = PC_SIMPLE_ULTRA;
+    v->rt       = rt;
+    v->rtHalf   = rtq[rt].half;
+    v->rtRays   = rtq[rt].rays;
+    v->rtAoRays = rtq[rt].aoRays;
 
     /* Per-pixel lighting from Normal up; add-on characters per vertex below
      * Normal, so they match the stock cast; Hero Light only matters to
@@ -1868,10 +1909,8 @@ static void PcConfig_SimplePresetValues(int p, SimplePreset* v)
     /* The whole map loaded up front: every preset where there is the memory
      * for it; on a phone or in a browser only from Normal up. */
     v->preload = PC_SIMPLE_IN_GAME_ONLY ? (p >= PC_SIMPLE_NORMAL) : 1;
-    /* Ultra thins the fog and draws the whole town through it; RTX Ultra is
-     * Ultra with the ray-traced shadows and reflections. */
+    /* Ultra thins the fog and draws the whole town through it. */
     v->town = (p >= PC_SIMPLE_ULTRA);
-    v->rt   = (p == PC_SIMPLE_RTX);
     v->fog  = v->town ? 0.95f : d->fogStrength;
 
     if (p == PC_SIMPLE_ORIGINAL)
@@ -1882,13 +1921,12 @@ static void PcConfig_SimplePresetValues(int p, SimplePreset* v)
     }
     else
     {
-        static const struct { int filter, msaa, flash, shadow; } q[PC_SIMPLE_ALL] = {
+        static const struct { int filter, msaa, flash, shadow; } q[PC_SIMPLE_ULTRA + 1] = {
             { 0, 0, 0, 1024 },
             { 1, 0, 0, 512  },   /* Low Spec: bilinear, classic flashlight */
             { 4, 2, 1, 2048 },   /* Normal: 4x anisotropic, classic + shadows */
             { 5, 4, 3, 4096 },   /* High: 8x anisotropic, modern + shadows */
             { 6, 8, 3, 8192 },   /* Ultra: 16x anisotropic */
-            { 6, 8, 3, 8192 },   /* RTX Ultra */
         };
         v->native = 0;           v->vsync  = 1;           v->fps    = 0;
         v->filter = q[p].filter; v->msaa   = q[p].msaa;   v->pgxp   = 1;
@@ -1960,10 +1998,15 @@ int PcConfig_SimplePresetDetect(void)
             (v.town && (!g_PcConfig.worldVisibility || !g_PcConfig.wholeMapExteriors)) ||
             (g_PcConfig.perPixelLighting != 0) != v.pplight || (g_PcConfig.charaPerPixelLight != 0) != v.charaPp ||
             (v.hero >= 0 && g_PcConfig.heroLight != v.hero) ||
-            (g_PcConfig.rtShadows != 0) != v.rt || (g_PcConfig.rtReflections != 0) != v.rt)
+            (g_PcConfig.rtShadows != 0) != (v.rt != 0) || (g_PcConfig.rtReflections != 0) != (v.rt != 0) ||
+            (g_PcConfig.rtAo != 0) != (v.rt != 0))
         {
             continue;
         }
+        /* How the tracer works matters only where it is on. */
+        if (v.rt != 0 && ((g_PcConfig.rtHalfRes != 0) != v.rtHalf || g_PcConfig.rtShadowSamples != v.rtRays ||
+                          g_PcConfig.rtAoSamples != v.rtAoRays))
+            continue;
         /* Menus Only pillarboxing is part of the enhanced presets alone. */
         if (p != PC_SIMPLE_ORIGINAL && (g_PcConfig.widescreenMode != 1 || g_PcConfig.menuPillarbox != 1))
             continue;
@@ -1976,9 +2019,9 @@ void PcConfig_SimplePresetApply(int p)
 {
     const s_PcConfig* d = &s_PcConfigDefaults;
     SimplePreset      v;
-    const char*       keys[28];
-    const char*       vals[28];
-    char              buf[28][16];
+    const char*       keys[36];
+    const char*       vals[36];
+    char              buf[36][16];
     int               n = 0;
     float             scale;
 
@@ -2012,8 +2055,15 @@ void PcConfig_SimplePresetApply(int p)
     g_PcConfig.flashlightShadows  = (v.flash == 1 || v.flash == 3);
     g_PcConfig.shadowMapSize      = v.shadow;
     g_PcConfig.bulletDecals       = v.decals;
-    g_PcConfig.rtShadows          = v.rt;
-    g_PcConfig.rtReflections      = v.rt;
+    g_PcConfig.rtShadows          = (v.rt != 0);
+    g_PcConfig.rtReflections      = (v.rt != 0);
+    g_PcConfig.rtAo               = (v.rt != 0);
+    if (v.rt != 0)
+    {
+        g_PcConfig.rtHalfRes       = v.rtHalf;
+        g_PcConfig.rtShadowSamples = v.rtRays;
+        g_PcConfig.rtAoSamples     = v.rtAoRays;
+    }
     /* Culling on in every preset: what it drops lies outside the picture (its
      * screen-edge bound follows the real aspect ratio, with a margin), and the
      * draw calls it saves are most of a frame on an Xbox One or a phone. */
@@ -2045,6 +2095,13 @@ void PcConfig_SimplePresetApply(int p)
     PRESET_KEY("bullet_decals",        g_PcConfig.bulletDecals);
     PRESET_KEY("rt_shadows",           g_PcConfig.rtShadows);
     PRESET_KEY("rt_reflections",       g_PcConfig.rtReflections);
+    PRESET_KEY("rt_ao",                g_PcConfig.rtAo);
+    if (v.rt != 0)
+    {
+        PRESET_KEY("rt_half_resolution", g_PcConfig.rtHalfRes);
+        PRESET_KEY("rt_shadow_samples",  g_PcConfig.rtShadowSamples);
+        PRESET_KEY("rt_ao_samples",      g_PcConfig.rtAoSamples);
+    }
     PRESET_KEY("disable_culling",      g_PcConfig.disableCulling);
     PRESET_KEY("preload_chunks",       g_PcConfig.preloadChunks);
     PRESET_KEY("whole_map_exteriors",  g_PcConfig.wholeMapExteriors);

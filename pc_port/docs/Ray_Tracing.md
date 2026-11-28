@@ -8,11 +8,20 @@ name. Both are off by default and independent of each other.
 
 | Where | How |
 |---|---|
-| Preset | **Enhanced: RTX Ultra** in the launcher's simple view, PC Options or the quick menu: Ultra Quality with both on. Windows desktop build only |
-| `config.cfg` | `rt_shadows = 1`, `rt_reflections = 1` |
-| Console | `rtshadows 1`, `rtreflections 1` (saved to the config) |
+| Preset | **Enhanced: RTX Normal**, **RTX High** or **RTX Ultra** in the launcher's simple view, PC Options or the quick menu. Windows desktop build only |
+| `config.cfg` | `rt_shadows = 1`, `rt_reflections = 1`, `rt_ao = 1` |
+| Console | `rtshadows 1`, `rtreflections 1`, `rtao 1` (saved to the config) |
 
-The preset also sets `renderer = gl`, which takes effect at the next start.
+The three presets are Normal, High Quality and Ultra Quality with ray-traced
+shadows, reflections and ambient occlusion on:
+
+| Preset | Traced at | Shadow rays | Occlusion rays |
+|---|---|---|---|
+| RTX Normal | half size | 2 | 3 |
+| RTX High | full size | 4 | 4 |
+| RTX Ultra | full size | 8 | 8 |
+
+A preset also sets `renderer = gl`, which takes effect at the next start.
 
 It needs all of these:
 
@@ -35,9 +44,24 @@ When any of them is missing the shadow map is used, and the log says why in one
 | `rt_shadows` | `rtshadows` | 0 | 1 = ray-traced flashlight shadows |
 | `rt_reflections` | `rtreflections` | 0 | 1 = ray-traced reflections on the surfaces in `gamedata/rt_materials.txt` |
 | `rt_shadow_samples` | `rtsamples` | 4 | shadow rays per pixel, 1 to 16 |
+| `rt_ao` | `rtao` | 0 | 1 = ray-traced ambient occlusion |
+| `rt_ao_samples` | `rtao <strength> <rays>` | 4 | occlusion rays per pixel, 1 to 16 |
+| `rt_ao_strength` | `rtao <strength>` | 0.8 | how dark a fully closed-in corner gets, 0 to 1 |
+| `rt_ao_radius` | `rtao <strength> <rays> <radius>` | 256 | how far a surface looks for what closes it in, in units of 1/256 m |
+| `rt_half_resolution` | `rthalf` | 0 | 1 = everything is traced at half the picture's size each way, about a quarter of the work |
 | `rt_shadow_softness` | `rtsoft` | 10 | radius of the flashlight lens the rays sample, in view units. 0 = hard shadows. Larger values widen the soft edge with distance from the object casting it |
 
 The existing `shadowstrength` setting applies to both kinds of shadow.
+
+## Ambient occlusion
+
+The light the game baked into the world is dimmed where a surface is closed in
+by what is near it: corners, the foot of a wall, under furniture, the ground a
+character stands on. It works with the flashlight on or off and in daylight,
+and needs no textures marked. The flashlight's own light is not dimmed by it.
+
+Surfaces that show a reflection go without it, and so do add-on characters
+drawn from their own models.
 
 ## What changes on screen
 

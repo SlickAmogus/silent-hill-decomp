@@ -325,6 +325,11 @@ typedef struct {
     int shadowMapSize;       /* flashlight shadow-map resolution, 256..8192 (config key: shadow_resolution); default 1024 */
     int rtShadows;           /* 1 = ray-traced flashlight shadows in place of the shadow map, where the renderer and GPU can (config key: rt_shadows); default 0 */
     int rtReflections;       /* 1 = ray-traced reflections on the surfaces gamedata/rt_materials.txt names (config key: rt_reflections); default 0 */
+    int rtAo;                /* 1 = ray-traced ambient occlusion (config key: rt_ao); default 0 */
+    int rtAoSamples;         /* occlusion rays per pixel, 1..16 (config key: rt_ao_samples); default 4 */
+    float rtAoStrength;      /* how dark a fully closed-in corner gets, 0..1 (config key: rt_ao_strength); default 0.8 */
+    float rtAoRadius;        /* how far a surface looks for what closes it in, world units of 1/256 m (config key: rt_ao_radius); default 256 */
+    int rtHalfRes;           /* 1 = the ray tracer works at half the picture's size each way (config key: rt_half_resolution); default 0 */
     int rtShadowSamples;     /* shadow rays per pixel, 1..16 (config key: rt_shadow_samples); default 4 */
     float rtShadowSoftness;  /* flashlight lens radius the shadow rays sample, view units; 0 = hard shadows (config key: rt_shadow_softness); default 10 */
     int minimapCorner;       /* minimap screen corner: 0 = top-left, 1 = top-right, 2 = bottom-left, 3 = bottom-right (config key: minimap_corner); default 0 */
@@ -678,15 +683,17 @@ void PcConfig_SaveMapName(const char* mapName);
  * launcher reflects whatever the installed build supports. */
 void PcConfig_SaveKeyValue(const char* key, const char* value);
 
-/* RTX Ultra is Ultra with the ray-traced shadows and reflections on. It is
- * offered only where the ray tracer is built (the Windows desktop build);
- * PC_SIMPLE_COUNT is the number of presets this build offers. */
+/* The RTX presets are Normal, High and Ultra with ray-traced shadows,
+ * reflections and ambient occlusion on: RTX Normal traces at half size with
+ * few rays, RTX Ultra at full size with the most. They are offered only where
+ * the ray tracer is built (the Windows desktop build); PC_SIMPLE_COUNT is the
+ * number of presets this build offers. */
 enum { PC_SIMPLE_CUSTOM = -1, PC_SIMPLE_ORIGINAL = 0, PC_SIMPLE_LOW, PC_SIMPLE_NORMAL, PC_SIMPLE_HIGH, PC_SIMPLE_ULTRA,
-       PC_SIMPLE_RTX, PC_SIMPLE_ALL };
+       PC_SIMPLE_RTX_NORMAL, PC_SIMPLE_RTX_HIGH, PC_SIMPLE_RTX, PC_SIMPLE_ALL };
 #if defined(_WIN32) && !defined(SH_UWP)
 #define PC_SIMPLE_COUNT PC_SIMPLE_ALL
 #else
-#define PC_SIMPLE_COUNT PC_SIMPLE_RTX
+#define PC_SIMPLE_COUNT PC_SIMPLE_RTX_NORMAL
 #endif
 /* The preset the graphics settings match now, or PC_SIMPLE_CUSTOM. */
 int  PcConfig_SimplePresetDetect(void);
