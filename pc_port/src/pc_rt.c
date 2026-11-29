@@ -207,21 +207,19 @@ int Pc_Rt_TextureName(int pageWord, int clutWord, int u, int v, char out[9])
     {
         return 0;
     }
-    /* A pool texture's clut word names its slot; the disc palette behind the
-     * slot names the texture. Matched as it stands, a pool word fell on
-     * whatever texture's palette happened to sit at the foot of VRAM. */
-    if (clutWord & 0x8000)
-    {
-        clutWord = HiresOverride_PoolClutToNative(clutWord);
-        if (clutWord < 0)
-        {
-            return 0;
-        }
-    }
     q.clutWord = clutWord;
     q.out      = out;
     q.found    = 0;
     Rt_ForEachMapTexture(Rt_NameVisit, &q);
+    /* A map texture loaded into the pool is listed with its pool palette
+     * (DRU05F at 0,512) and matches as it stands; one whose slot records the
+     * disc palette it came from is matched by that. */
+    if (!q.found && (clutWord & 0x8000))
+    {
+        q.clutWord = HiresOverride_PoolClutToNative(clutWord);
+        if (q.clutWord >= 0)
+            Rt_ForEachMapTexture(Rt_NameVisit, &q);
+    }
     return q.found;
 }
 
