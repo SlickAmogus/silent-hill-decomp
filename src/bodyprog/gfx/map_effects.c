@@ -269,6 +269,44 @@ void func_8003E740(void) // 0x8003E740
         poly->v2 = 63;
         poly->v3 = 63;
 
+#ifdef SH_PC_PORT
+        /* The quad is the hand's projection plus screen offsets, so its prim has
+         * no corners in space and a ray-traced mirror (the sewer water) cannot
+         * show it. The same quad in view space: the offsets are view units at
+         * depth temp_s6 under the identity matrix, scaled to the hand's depth. */
+        extern int GR_RtReflectionsEnabled(void);
+        if (GR_RtReflectionsEnabled())
+        {
+            extern void PsyX_RtAddGlowSprite(const float corners[4][3], const unsigned char uv[4][2],
+                                             unsigned short tpage, unsigned short clut, unsigned char rgb);
+            const s32      off[4][2] = { { sp40[0] - 51, sp40[2] - 51 }, { sp40[1] + 51, sp40[3] - 51 },
+                                         { -51 - sp40[1], 51 - sp40[3] }, { 51 - sp40[0], 51 - sp40[2] } };
+            float          ctr[3];
+            float          corners[4][3];
+            unsigned char  uv[4][2];
+            float          scale;
+            s32            k;
+
+            for (k = 0; k < 3; k++)
+            {
+                ctr[k] = ((float)sp18.m[k][0] * sp38.vx + (float)sp18.m[k][1] * sp38.vy + (float)sp18.m[k][2] * sp38.vz) /
+                         4096.0f + (float)sp18.t[k];
+            }
+            scale = ctr[2] / (float)temp_s6;
+            for (k = 0; k < 4; k++)
+            {
+                corners[k][0] = ctr[0] + (float)off[k][0] * scale;
+                corners[k][1] = ctr[1] + (float)off[k][1] * scale;
+                corners[k][2] = ctr[2];
+            }
+            uv[0][0] = poly->u0; uv[0][1] = poly->v0;
+            uv[1][0] = poly->u1; uv[1][1] = poly->v1;
+            uv[2][0] = poly->u2; uv[2][1] = poly->v2;
+            uv[3][0] = poly->u3; uv[3][1] = poly->v3;
+            PsyX_RtAddGlowSprite(corners, uv, poly->tpage, poly->clut, poly->r0);
+        }
+#endif
+
         AddPrim(&g_OrderingTable0[g_ActiveBufferIdx].org[var_s5], poly);
         GsOUT_PACKET_P = (PACKET*)poly + sizeof(POLY_FT4);
     }

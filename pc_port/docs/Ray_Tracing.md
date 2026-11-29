@@ -133,6 +133,8 @@ What a reflection shows:
   behind and beside the camera. These carry no lighting of their own, so they
   take the light level of the surfaces on screen.
 - The flashlight's light and shadow on what is reflected, and fog.
+- Glowing effects the game adds over the picture, such as the flame of the
+  match, as light over what lies behind them.
 
 ### Finding a texture's name: the location marker
 
