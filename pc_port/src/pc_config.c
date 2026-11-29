@@ -1461,7 +1461,7 @@ else if (strcmp(key, "enable_plugins") == 0)
         else if (strcmp(key, "rt_gi_strength") == 0)
         {
             float v = (float)atof(value);
-            g_PcConfig.rtGiStrength = (v < 0.0f) ? 0.0f : ((v > 4.0f) ? 4.0f : v);
+            g_PcConfig.rtGiStrength = (v < 0.0f) ? 0.0f : ((v > 10.0f) ? 10.0f : v);
         }
         else if (strcmp(key, "rt_ao_samples") == 0)
         {
