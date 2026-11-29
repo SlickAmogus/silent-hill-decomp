@@ -572,6 +572,7 @@ static const char* const HELP_LINES[] = {
     " rtreflections [0|1]  ray-traced reflections (rtmaterials)",
     " rtao [0|1 | strength rays radius]  ray-traced ambient occlusion",
     " rthalf [0|1]         ray tracing at half size (faster)",
+    " rtx [0|1]            all ray tracing off / on, not saved (bind a key to it)",
     " collvis [0|1]  collision visualizer panel",
     " fastforward [0|1] / ff   speed the game up",
     " wireframe [0|1] / notex [0|1]   render debug",
@@ -2157,6 +2158,29 @@ void Pc_ConsoleExec(const char* line)
         cprintf("ray-traced ambient occlusion: %s, strength %.2f, %d rays, radius %.0f (%s)",
                 g_PcConfig.rtAo ? "on" : "off", g_PcConfig.rtAoStrength, g_PcConfig.rtAoSamples, g_PcConfig.rtAoRadius,
                 GR_RtShadowStatus());
+    } else if (strcmp(cmd, "RTX") == 0) {
+        /* All ray tracing off and back on, for a before-and-after: "rtx"
+         * flips it, "rtx 0" / "rtx 1". Nothing is saved: on is what the
+         * config says, or RTX Ultra's ray tracing where it has none. Bindable
+         * ("bind F7 RTX"). */
+        extern int  g_PsyX_UseRtShadows, g_PsyX_UseRtReflections, g_PsyX_UseRtAo;
+        extern int  g_PsyX_RtShadowSamples, g_PsyX_RtAoSamples, g_PsyX_RtScaleDiv;
+        extern void Pc_Rt_ApplyConfig(void);
+        const int   now = g_PsyX_UseRtShadows || g_PsyX_UseRtReflections || g_PsyX_UseRtAo;
+        const int   on  = arg[0] ? (atoi(arg) != 0) : !now;
+        if (!on) {
+            g_PsyX_UseRtShadows = g_PsyX_UseRtReflections = g_PsyX_UseRtAo = 0;
+        } else {
+            Pc_Rt_ApplyConfig();
+            if (!g_PcConfig.rtShadows && !g_PcConfig.rtReflections && !g_PcConfig.rtAo) {
+                g_PsyX_UseRtShadows = g_PsyX_UseRtReflections = g_PsyX_UseRtAo = 1;
+                g_PsyX_RtShadowSamples = 8;
+                g_PsyX_RtAoSamples     = 8;
+                g_PsyX_RtScaleDiv      = 1;
+            }
+        }
+        cprintf("ray tracing %s (shadows %d, reflections %d, ambient occlusion %d)", on ? "ON" : "OFF",
+                g_PsyX_UseRtShadows, g_PsyX_UseRtReflections, g_PsyX_UseRtAo);
     } else if (strcmp(cmd, "RTHALF") == 0) {
         extern void Pc_Rt_ApplyConfig(void);
         if (arg[0]) {

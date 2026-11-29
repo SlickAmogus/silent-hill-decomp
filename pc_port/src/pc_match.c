@@ -36,6 +36,12 @@ static int s_pending  = 0; /* a tap is waiting to become the flashlight or the m
 static int s_released = 0; /* the waiting tap's button has been let go */
 static s32 s_tapTimer = 0; /* time held, then time since it was let go */
 static s32 s_litTime  = 0;
+/* How far the arm is raised, 0..1: it comes up as the match is taken out and
+ * goes down as it is put out, instead of jumping (the strike animation exists
+ * only in the alley). */
+#define MATCH_ARM_UP   Q12(0.3f)
+#define MATCH_ARM_DOWN Q12(0.3f)
+static s32 s_armW     = 0;
 
 /* The strike is a sound of the alley's bank alone: in any other map its number
  * names whatever that map's bank holds in its place. It is read from the
@@ -151,10 +157,26 @@ static void Match_PendingUpdate(void)
     }
 }
 
+/* The weight the held-light arm pose is applied with, Q12, eased. The game's
+ * own use of it (the alley) is always whole. */
+s32 Pc_Match_ArmWeight(void)
+{
+    s32 t;
+
+    if (!s_lit && s_armW <= 0)
+        return g_SysWork.enablePlayerMatchAnim ? Q12(1.0f) : 0;
+    t = s_armW;
+    return Q12_MULT(Q12_MULT(t, t), Q12(3.0f) - 2 * t);
+}
+
 void Pc_Match_Update(void)
 {
     if (s_pending)
         Match_PendingUpdate();
+    if (s_lit)
+        s_armW = MIN(Q12(1.0f), s_armW + (s32)(((s64)g_DeltaTimeRaw << 12) / MATCH_ARM_UP));
+    else if (s_armW > 0)
+        s_armW = MAX(0, s_armW - (s32)(((s64)g_DeltaTimeRaw << 12) / MATCH_ARM_DOWN));
     if (!s_lit)
         return;
     if (!Match_Possible() || Pc_ScriptOwnsShot() || g_SysWork.playerWork.player.health <= Q12(0.0f))
