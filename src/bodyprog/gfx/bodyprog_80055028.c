@@ -5668,6 +5668,36 @@ void func_8005B55C(GsCOORDINATE2* coord) // 0x8005B55C
     }
 }
 
+#ifdef SH_PC_PORT
+/* Local trial: use the original crown cards, but fix their azimuth in world
+ * space. Far trees and the separate bush recipe keep the stock billboard. */
+int g_PcTreeCards = 1;
+
+static void Pc_TreeCardProject(POLY_GT4* poly, const s_800AE204* leaf, s32 angle)
+{
+    extern unsigned short g_PsyX_RtpSz[4];
+    const s32 dx = Q12_MULT(leaf->field_6, Math_Cos(angle));
+    const s32 dz = Q12_MULT(leaf->field_6, Math_Sin(angle));
+    const s32 x = leaf->position.vx, y = leaf->position.vy, z = leaf->position.vz;
+    const s32 h = leaf->field_8;
+    /* Preserve the diamond and bottom anchor. A slight lean gives the card
+     * some coverage from elevated cameras without changing its vertical size. */
+    const s32 tx = -Q12_MULT(h / 2, Math_Sin(angle));
+    const s32 tz =  Q12_MULT(h / 2, Math_Cos(angle));
+    SVECTOR v[4] = {{x + tx, y - 2*h, z + tz, 0},
+                    {x + dx + tx/2, y - h, z + dz + tz/2, 0},
+                    {x - dx + tx/2, y - h, z - dz + tz/2, 0},
+                    {x, y, z, 0}};
+    long p = 0, flags = 0;
+    RotTransPers4(&v[0], &v[1], &v[2], &v[3], (long*)&poly->x0, (long*)&poly->x1,
+                 (long*)&poly->x2, (long*)&poly->x3, &p, &flags);
+    /* RotTransPers4 records each corner's view position for the PGXP near
+     * clipper. Never turn individual cards into billboards on GTE saturation:
+     * that made the crown visibly flip as the camera turned. */
+    PsyX_SetNextPrimSzActor(g_PsyX_RtpSz[0], g_PsyX_RtpSz[1], g_PsyX_RtpSz[2], g_PsyX_RtpSz[3], 4);
+}
+#endif
+
 void Gfx_BillboardDraw(s32 arg0, q19_12 posX, q19_12 posY, q19_12 posZ, GsOT* ot_arg4, s32 arg5) // 0x8005B62C
 {
     MATRIX            matrix_sp18[2];
@@ -5706,6 +5736,8 @@ void Gfx_BillboardDraw(s32 arg0, q19_12 posX, q19_12 posY, q19_12 posZ, GsOT* ot
     POLY_G4*          poly_g4;
 #ifdef SH_PC_PORT
     s32               pcBillboardSz;
+    bool              pcTreeCards;
+    s32               pcTreePhase;
 #endif
 
     temp_fp = &D_800AE4DC[arg0];
@@ -5717,6 +5749,15 @@ void Gfx_BillboardDraw(s32 arg0, q19_12 posX, q19_12 posY, q19_12 posZ, GsOT* ot
     sp494   = g_WorldEnvWork.isFogEnabled ? MIN(temp_v1, FOG_FAR_DIST()) : temp_v1;
     SH_WHOLEMAP_FARCAP(sp494);
     Vw_WorldScreenMatrixAtPositionGet(&matrix_sp18[0], posX, posY, posZ);
+#ifdef SH_PC_PORT
+    {
+        const MATRIX* view = &matrix_sp18[0];
+        pcTreeCards = g_PcTreeCards && g_PsxUsePgxp && arg0 == 1 &&
+            (s64)view->t[0]*view->t[0] + (s64)view->t[1]*view->t[1] +
+            (s64)view->t[2]*view->t[2] < (24 * 256) * (24 * 256);
+        pcTreePhase = (((u32)posX >> 7) ^ ((u32)posZ >> 4)) & 0xFFF;
+    }
+#endif
 
     // @hack Pointer needed for match, is there a way to remove this?
     // `Gfx_FogOverlayQuadDraw` `Gfx_MeshDraw` `func_8005AC50` all seem to do similar thing without needing pointer?
@@ -5875,11 +5916,14 @@ void Gfx_BillboardDraw(s32 arg0, q19_12 posX, q19_12 posY, q19_12 posZ, GsOT* ot
         }
 #endif
 
-        if (temp_v0_2 > 32 && temp_a0 < sp494)
+        if ((temp_v0_2 > 32
+#ifdef SH_PC_PORT
+             || pcTreeCards
+#endif
+            ) && temp_a0 < sp494)
         {
             s32 tpage = 0x2C;
             s32 clut  = 0x8C;
-            temp_lo_2 = Q12(sp498) / temp_a0;
 
             *(s32*)&poly_gt4->r0 = *(s32*)&sp58[0];
             *(s32*)&poly_gt4->r1 = *(s32*)&sp58[1];
@@ -5899,14 +5943,26 @@ void Gfx_BillboardDraw(s32 arg0, q19_12 posX, q19_12 posY, q19_12 posZ, GsOT* ot
             *(s16*)&poly_gt4->u2 = sp4A8;
             *(s16*)&poly_gt4->u3 = *(s16*)&temp_fp->field_A;
 
-            temp_a0_2 = Q12_MULT(curPtr->field_8, temp_lo_2);
-            temp_v1_4 = Q12_MULT(curPtr->field_6, temp_lo_2);
-
-            setXY4(poly_gt4,
-                   field_1C.vx, field_1C.vy - (temp_a0_2 * 2),
-                   field_1C.vx + temp_v1_4, field_1C.vy - temp_a0_2,
-                   field_1C.vx - temp_v1_4, field_1C.vy - temp_a0_2,
-                   field_1C.vx, field_1C.vy);
+#ifdef SH_PC_PORT
+            if (pcTreeCards)
+                Pc_TreeCardProject(poly_gt4, curPtr,
+                    (pcTreePhase + (s32)(curPtr - temp_fp->ptr_0) * 1265) & 0xFFF);
+            else
+#endif
+            {
+#ifdef SH_PC_PORT
+                temp_lo_2 = Q12(sp498) / pcBillboardSz;
+#else
+                temp_lo_2 = Q12(sp498) / (temp_v0_2 << 2);
+#endif
+                temp_a0_2 = Q12_MULT(curPtr->field_8, temp_lo_2);
+                temp_v1_4 = Q12_MULT(curPtr->field_6, temp_lo_2);
+                setXY4(poly_gt4,
+                       field_1C.vx, field_1C.vy - (temp_a0_2 * 2),
+                       field_1C.vx + temp_v1_4, field_1C.vy - temp_a0_2,
+                       field_1C.vx - temp_v1_4, field_1C.vy - temp_a0_2,
+                       field_1C.vx, field_1C.vy);
+            }
 
 #ifdef SH_PC_PORT
             /* PC billboard fog: encode fog factor in p1 pad byte.
@@ -5933,10 +5989,11 @@ void Gfx_BillboardDraw(s32 arg0, q19_12 posX, q19_12 posY, q19_12 posZ, GsOT* ot
                  * with PGXP it alone matches the ring (centre W) while the other
                  * corners go affine, warping the quad ("tree-foliage spikes").
                  * Billboards are camera-facing flat quads, so affine is correct. */
-                PsyX_SetNextPrimAffine();
+                if (!pcTreeCards)
+                    PsyX_SetNextPrimAffine();
                 /* The far town is depth-tested; a billboard left on its OT
                  * bucket seed would sit at ~64u and cover every far block. */
-                if (Pc_WholeMapDrawActive())
+                if (!pcTreeCards && Pc_WholeMapDrawActive())
                     PsyX_SetNextPrimDepthSz((unsigned int)pcBillboardSz);
                 if (s_pcFarOtActive && (temp_v0_2 >> arg5) >= ORDERING_TABLE_SIZE - 1)
                     Pc_FarOtAdd(poly_gt4, (u32)pcBillboardSz);
