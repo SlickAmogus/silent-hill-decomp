@@ -2159,10 +2159,20 @@ void Pc_ConsoleExec(const char* line)
                 g_PcConfig.rtAo ? "on" : "off", g_PcConfig.rtAoStrength, g_PcConfig.rtAoSamples, g_PcConfig.rtAoRadius,
                 GR_RtShadowStatus());
     } else if (strcmp(cmd, "RTGI") == 0) {
-        /* Bounce light: "rtgi 0|1", or "rtgi <strength 0..4> [rays 1..8]". */
+        /* Bounce light: "rtgi 0|1", "rtgi <strength 0..4> [rays 1..8]", or
+         * "rtgi +" / "rtgi -" to step the strength by 0.5 (bindable). */
         extern void        Pc_Rt_ApplyConfig(void);
         extern const char* GR_RtShadowStatus(void);
-        if (arg[0]) {
+        if ((arg[0] == '+' || arg[0] == '-') && arg[1] == '\0') {
+            char  b[16];
+            float v = g_PcConfig.rtGiStrength + ((arg[0] == '+') ? 0.5f : -0.5f);
+            g_PcConfig.rtGi         = 1;
+            g_PcConfig.rtGiStrength = (v < 0.0f) ? 0.0f : ((v > 4.0f) ? 4.0f : v);
+            snprintf(b, sizeof(b), "%.2f", g_PcConfig.rtGiStrength);
+            PcConfig_SaveKeyValue("rt_gi_strength", b);
+            PcConfig_SaveKeyValue("rt_gi", "1");
+            Pc_Rt_ApplyConfig();
+        } else if (arg[0]) {
             float strength = -1.0f;
             int   rays = -1;
             char  b[16];

@@ -15,11 +15,13 @@ name. Both are off by default and independent of each other.
 The three presets are Normal, High Quality and Ultra Quality with ray-traced
 shadows, reflections and ambient occlusion on:
 
-| Preset | Traced at | Shadow rays | Occlusion rays |
-|---|---|---|---|
-| RTX Normal | half size | 2 | 3 |
-| RTX High | full size | 4 | 4 |
-| RTX Ultra | full size | 8 | 8 |
+| Preset | Traced at | Shadow rays | Occlusion rays | Bounce rays |
+|---|---|---|---|---|
+| RTX Normal | half size | 2 | 3 | off |
+| RTX High | full size | 4 | 4 | 2 |
+| RTX Ultra | full size | 8 | 8 | 4 |
+
+A preset leaves the bounce light's strength (`rt_gi_strength`) as it is.
 
 A preset also sets `renderer = gl`, which takes effect at the next start.
 
@@ -52,7 +54,7 @@ When any of them is missing the shadow map is used, and the log says why in one
 | `rt_shadow_softness` | `rtsoft` | 10 | radius of the flashlight lens the rays sample, in view units. 0 = hard shadows. Larger values widen the soft edge with distance from the object casting it |
 | `rt_denoise` | `rtdenoise` | 1 | 1 = shadows and occlusion are blended with the frames before, so few rays look clean |
 | `rt_gi` | `rtgi 0` / `rtgi 1` | 0 | 1 = the flashlight's (or the match's) light bounces off what it lights |
-| `rt_gi_strength` | `rtgi <strength> [rays]` | 1.0 | how bright the bounce is, 0 to 4 |
+| `rt_gi_strength` | `rtgi <strength> [rays]`, `rtgi +` / `rtgi -` | 1.0 | how bright the bounce is, 0 to 4; `+` and `-` step it by 0.5 and can be bound to a key (`bind F8 rtgi +`) |
 | `rt_gi_samples` | `rtgi <strength> <rays>` | 2 | bounce rays per pixel, 1 to 8 |
 
 The existing `shadowstrength` setting applies to both kinds of shadow.

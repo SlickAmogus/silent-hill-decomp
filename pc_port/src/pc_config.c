@@ -1902,8 +1902,9 @@ static void PcConfig_SimpleNewPlayer(void)
 }
 
 /* hero: -1 = the preset leaves Hero Light alone. */
-/* rt: 0 = no ray tracing, else its level, with rtHalf, rtRays (shadow) and rtAoRays. */
-typedef struct { int native, vsync, fps, filter, msaa, pgxp, flash, shadow, decals, town, preload, pplight, charaPp, hero, rt, rtHalf, rtRays, rtAoRays; float fog; } SimplePreset;
+/* rt: 0 = no ray tracing, else its level, with rtHalf, rtRays (shadow), rtAoRays
+ * and rtGi (bounce rays, 0 = no bounce light). */
+typedef struct { int native, vsync, fps, filter, msaa, pgxp, flash, shadow, decals, town, preload, pplight, charaPp, hero, rt, rtHalf, rtRays, rtAoRays, rtGi; float fog; } SimplePreset;
 
 static void PcConfig_SimplePresetValues(int p, SimplePreset* v)
 {
@@ -1911,7 +1912,9 @@ static void PcConfig_SimplePresetValues(int p, SimplePreset* v)
     /* An RTX preset is one of the ordinary ones with ray tracing on: half
      * size and few rays on Normal, the full picture above it. */
     const int rt = (p == PC_SIMPLE_RTX_NORMAL) ? 1 : ((p == PC_SIMPLE_RTX_HIGH) ? 2 : ((p == PC_SIMPLE_RTX) ? 3 : 0));
-    static const struct { int half, rays, aoRays; } rtq[4] = { { 0, 4, 4 }, { 1, 2, 3 }, { 0, 4, 4 }, { 0, 8, 8 } };
+    /* Bounce light from High up: it costs about as much again as the
+     * occlusion, and Normal traces at half size to save exactly that. */
+    static const struct { int half, rays, aoRays, gi; } rtq[4] = { { 0, 4, 4, 0 }, { 1, 2, 3, 0 }, { 0, 4, 4, 2 }, { 0, 8, 8, 4 } };
 
     if (rt == 1) p = PC_SIMPLE_NORMAL;
     if (rt == 2) p = PC_SIMPLE_HIGH;
@@ -1920,6 +1923,7 @@ static void PcConfig_SimplePresetValues(int p, SimplePreset* v)
     v->rtHalf   = rtq[rt].half;
     v->rtRays   = rtq[rt].rays;
     v->rtAoRays = rtq[rt].aoRays;
+    v->rtGi     = rtq[rt].gi;
 
     /* Per-pixel lighting from Normal up; add-on characters per vertex below
      * Normal, so they match the stock cast; Hero Light only matters to
@@ -2021,13 +2025,15 @@ int PcConfig_SimplePresetDetect(void)
             (g_PcConfig.perPixelLighting != 0) != v.pplight || (g_PcConfig.charaPerPixelLight != 0) != v.charaPp ||
             (v.hero >= 0 && g_PcConfig.heroLight != v.hero) ||
             (g_PcConfig.rtShadows != 0) != (v.rt != 0) || (g_PcConfig.rtReflections != 0) != (v.rt != 0) ||
-            (g_PcConfig.rtAo != 0) != (v.rt != 0))
+            (g_PcConfig.rtAo != 0) != (v.rt != 0) || (g_PcConfig.rtGi != 0) != (v.rtGi != 0))
         {
             continue;
         }
         /* How the tracer works matters only where it is on. */
         if (v.rt != 0 && ((g_PcConfig.rtHalfRes != 0) != v.rtHalf || g_PcConfig.rtShadowSamples != v.rtRays ||
                           g_PcConfig.rtAoSamples != v.rtAoRays))
+            continue;
+        if (v.rtGi != 0 && g_PcConfig.rtGiSamples != v.rtGi)
             continue;
         /* Menus Only pillarboxing is part of the enhanced presets alone. */
         if (p != PC_SIMPLE_ORIGINAL && (g_PcConfig.widescreenMode != 1 || g_PcConfig.menuPillarbox != 1))
@@ -2080,6 +2086,10 @@ void PcConfig_SimplePresetApply(int p)
     g_PcConfig.rtShadows          = (v.rt != 0);
     g_PcConfig.rtReflections      = (v.rt != 0);
     g_PcConfig.rtAo               = (v.rt != 0);
+    /* The bounce's strength is the player's to set; the preset leaves it. */
+    g_PcConfig.rtGi               = (v.rtGi != 0);
+    if (v.rtGi != 0)
+        g_PcConfig.rtGiSamples    = v.rtGi;
     if (v.rt != 0)
     {
         g_PcConfig.rtHalfRes       = v.rtHalf;
@@ -2118,6 +2128,9 @@ void PcConfig_SimplePresetApply(int p)
     PRESET_KEY("rt_shadows",           g_PcConfig.rtShadows);
     PRESET_KEY("rt_reflections",       g_PcConfig.rtReflections);
     PRESET_KEY("rt_ao",                g_PcConfig.rtAo);
+    PRESET_KEY("rt_gi",                g_PcConfig.rtGi);
+    if (v.rtGi != 0)
+        PRESET_KEY("rt_gi_samples",    g_PcConfig.rtGiSamples);
     if (v.rt != 0)
     {
         PRESET_KEY("rt_half_resolution", g_PcConfig.rtHalfRes);

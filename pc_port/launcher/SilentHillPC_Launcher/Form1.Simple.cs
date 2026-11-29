@@ -449,6 +449,10 @@ public partial class Form1
             v["rt_shadow_samples"]  = rt == 1 ? "2" : (rt == 2 ? "4" : "8");
             v["rt_ao_samples"]      = rt == 1 ? "3" : (rt == 2 ? "4" : "8");
         }
+        // Bounce light from RTX High up (its strength is left to the player).
+        v["rt_gi"] = rt >= 2 ? "1" : "0";
+        if (rt >= 2)
+            v["rt_gi_samples"] = rt == 2 ? "2" : "4";
         return v;
     }
 
@@ -462,7 +466,7 @@ public partial class Form1
         { "fog_strength", "1.10" }, { "whole_map_exteriors", "2" }, { "world_visibility", "1" },
         { "per_pixel_lighting", "0" }, { "chara_per_pixel_light", "1" }, { "hero_light", "2" },
         { "rt_shadows", "0" }, { "rt_reflections", "0" }, { "rt_ao", "0" }, { "rt_half_resolution", "0" },
-        { "rt_shadow_samples", "4" }, { "rt_ao_samples", "4" },
+        { "rt_shadow_samples", "4" }, { "rt_ao_samples", "4" }, { "rt_gi", "0" }, { "rt_gi_samples", "2" },
     };
 
     private static double SimpleNumber(string s)
