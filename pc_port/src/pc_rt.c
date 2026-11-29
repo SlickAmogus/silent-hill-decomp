@@ -38,6 +38,13 @@ extern e_MapIdx     g_CurrentMapIdx;
 typedef struct
 {
     char  name[9];      /* map texture name; empty for a clut entry */
+    /* A map texture file is a whole page that can hold several pictures, each
+     * with its own palette row (DRU05F: the sewer's floor symbol on row 0, the
+     * grating round it on row 1). "NAME/row" keeps an entry to one row, and
+     * "NAME/row@u0,v0,u1,v1" to one texel rectangle of it as well. */
+    int   row;          /* -1: every row */
+    int   uv[4];        /* u0 v0 u1 v1 when hasUv */
+    int   hasUv;
     char  map[16];      /* clut entry: the map it applies to */
     int   clutWord;     /* clut entry: the prim clut word, as the location marker prints it */
     float strength;
@@ -68,6 +75,7 @@ static s_RtMaterial* Rt_MaterialAdd(const char* name, float strength, float roug
     {
         m->name[i] = (name[i] >= 'a' && name[i] <= 'z') ? (char)(name[i] - 32) : name[i];
     }
+    m->row       = -1;
     m->strength  = Rt_Clamp01(strength);
     m->roughness = (roughness < 0.0f) ? ((m->strength >= 0.95f) ? 0.0f : 0.35f) : Rt_Clamp01(roughness);
     return m;
@@ -113,7 +121,32 @@ void Pc_Rt_MaterialsLoad(void)
         {
             continue;
         }
-        Rt_MaterialAdd(name, strength, roughness);
+        {
+            char*         at  = strchr(name, '@');
+            char*         sl  = strchr(name, '/');
+            int           row = -1, uv[4];
+            int           hasUv = 0;
+            s_RtMaterial* m;
+
+            if (at != NULL)
+            {
+                *at   = '\0';
+                hasUv = sscanf(at + 1, "%d,%d,%d,%d", &uv[0], &uv[1], &uv[2], &uv[3]) == 4;
+            }
+            if (sl != NULL)
+            {
+                *sl = '\0';
+                row = atoi(sl + 1);
+            }
+            m = Rt_MaterialAdd(name, strength, roughness);
+            if (m != NULL)
+            {
+                m->row   = (row >= 0 && row < 16) ? row : -1;
+                m->hasUv = hasUv;
+                if (hasUv)
+                    memcpy(m->uv, uv, sizeof(uv));
+            }
+        }
     }
     fclose(f);
     SH_DBG("[RT] %d reflective materials from gamedata/rt_materials.txt", s_materialCount);
@@ -174,6 +207,7 @@ typedef struct
     int   clutWord;
     char* out;
     int   found;
+    int   row;
 } s_RtNameQuery;
 
 static int Rt_NameVisit(const s_Texture* tex, void* user)
@@ -187,16 +221,18 @@ static int Rt_NameVisit(const s_Texture* tex, void* user)
     memcpy(q->out, tex->name.str, 8);
     q->out[8] = '\0';
     q->found  = 1;
+    q->row    = (int)(((unsigned)q->clutWord & 0xFFFFu) >> 6) - tex->imageDesc.clutY;
     return 1;
 }
 
 static int Rt_IsWater(int page5, int u, int v);
 
-int Pc_Rt_TextureName(int pageWord, int clutWord, int u, int v, char out[9])
+int Pc_Rt_TextureName(int pageWord, int clutWord, int u, int v, char out[9], int* outRow)
 {
     s_RtNameQuery q;
 
     out[0] = '\0';
+    *outRow = -1;
     if (Rt_IsWater(pageWord & 0x1F, u, v))
     {
         strcpy(out, "DWAVE");
@@ -210,6 +246,7 @@ int Pc_Rt_TextureName(int pageWord, int clutWord, int u, int v, char out[9])
     q.clutWord = clutWord;
     q.out      = out;
     q.found    = 0;
+    q.row      = -1;
     Rt_ForEachMapTexture(Rt_NameVisit, &q);
     /* A map texture loaded into the pool is listed with its pool palette
      * (DRU05F at 0,512) and matches as it stands; one whose slot records the
@@ -220,6 +257,7 @@ int Pc_Rt_TextureName(int pageWord, int clutWord, int u, int v, char out[9])
         if (q.clutWord >= 0)
             Rt_ForEachMapTexture(Rt_NameVisit, &q);
     }
+    *outRow = q.row;
     return q.found;
 }
 
@@ -255,17 +293,32 @@ typedef struct
 
 static int Rt_ReflectiveVisit(const s_Texture* tex, void* user)
 {
-    s_RtReflectiveSet*  set = (s_RtReflectiveSet*)user;
-    const s_RtMaterial* mat = Rt_MaterialFind(&tex->name);
+    s_RtReflectiveSet* set = (s_RtReflectiveSet*)user;
+    int                mi;
 
-    if (mat != NULL && mat->strength > 0.0f && set->count < RT_MATERIAL_MAX)
+    for (mi = 0; mi < s_materialCount; mi++)
     {
+        const s_RtMaterial* mat = &s_materials[mi];
+
+        if (mat->name[0] == '\0' || strncmp(mat->name, tex->name.str, 8) != 0 || mat->strength <= 0.0f ||
+            set->count >= RT_MATERIAL_MAX)
+        {
+            continue;
+        }
         memset(&set->list[set->count], 0, sizeof(set->list[0]));
-        set->list[set->count].rows      = 16;
+        set->list[set->count].rows      = (mat->row >= 0) ? 1 : 16;
         set->list[set->count].roughness = mat->roughness;
         set->list[set->count].clutX6   = (unsigned short)(((unsigned)tex->imageDesc.clutX >> 4) & 0x3Fu);
-        set->list[set->count].clutRow0 = (unsigned short)tex->imageDesc.clutY;
+        set->list[set->count].clutRow0 = (unsigned short)(tex->imageDesc.clutY + ((mat->row >= 0) ? mat->row : 0));
         set->list[set->count].strength = mat->strength;
+        if (mat->hasUv)
+        {
+            set->list[set->count].uvBound  = 1;
+            set->list[set->count].uvLo[0] = (unsigned char)mat->uv[0];
+            set->list[set->count].uvLo[1] = (unsigned char)mat->uv[1];
+            set->list[set->count].uvHi[0] = (unsigned char)mat->uv[2];
+            set->list[set->count].uvHi[1] = (unsigned char)mat->uv[3];
+        }
         set->count++;
 
         /* Drawn from the texture pool, its triangles carry the slot's clut
@@ -282,7 +335,8 @@ static int Rt_ReflectiveVisit(const s_Texture* tex, void* user)
                 }
                 set->list[set->count]          = set->list[set->count - 1];
                 set->list[set->count].clutX6   = (unsigned short)(slot % 64);
-                set->list[set->count].clutRow0 = (unsigned short)(HIRES_POOL_CLUT_ROW_BASE + (slot / 64) * HIRES_POOL_MAX_ROWS);
+                set->list[set->count].clutRow0 = (unsigned short)(HIRES_POOL_CLUT_ROW_BASE + (slot / 64) * HIRES_POOL_MAX_ROWS +
+                                                                  ((mat->row >= 0) ? mat->row : 0));
                 set->count++;
             }
         }

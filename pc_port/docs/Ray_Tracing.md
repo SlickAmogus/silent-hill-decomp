@@ -108,6 +108,18 @@ DR02F 0.3 0.8
 - Roughness blurs the reflection: 0 is sharp, 1 the widest. Left out, a mirror
   is sharp and anything weaker is slightly soft.
 
+A texture file is a whole page that can hold several pictures, each with its own
+palette row, and the name alone covers all of them. In the sewers, `DRU05F` is
+both the symbol on the floor (row 0) and the grating round it. To narrow a line
+to one picture, add the row after a slash, and a texel rectangle after an `@` to
+narrow it further. The location marker shows the exact line for what you click:
+
+```
+DRU05F 0.4                     every picture in the file
+DRU05F/0 0.4                   palette row 0 only
+DRU05F/0@63,64,126,127 0.4     that row, and only that rectangle of it
+```
+
 `DWAVE` is the sewer water, the only surface the game itself treats as water. Its
 reflection ripples: the picture is read a few pixels aside by waves that ride the
 surface, so it looks like water and not like glass.
@@ -138,6 +150,7 @@ you):
 [LOCMARK] ==================== MARK #1 ====================
 [LOCMARK] #1 map      : map5_s00 (index 29), room 1
 [LOCMARK] #1 texture  : DRG02   <-- the name rt_materials.txt takes
+[LOCMARK] #1             palette row 0 of it; this picture alone:  DRG02/0@0,128,63,191 0.6
 [LOCMARK] #1 page     : x=512 y=0 4-bit, clut word 0x00C0 (x=0 y=3), uv (0,128)-(63,191)
 [LOCMARK] #1 surface  : opaque, vertex colour (56,60,64), reflective now: no
 [LOCMARK] #1 position : world (5888, -905, 13410) = 23.00, -3.54, 52.38 m; q12 (94208, -14487, 214563); 3.05 m from the camera

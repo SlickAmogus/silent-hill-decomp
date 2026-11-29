@@ -22,7 +22,8 @@ void Pc_Rt_FrameUpdate(void);
  * and clut words (as GrVertex carries them) and one of its texels. Returns 0
  * when it is not one of the map's textures (a character, an item, a world
  * object with its own texture). */
-int  Pc_Rt_TextureName(int pageWord, int clutWord, int u, int v, char out[9]);
+/* outRow: the palette row of the texture file the prim draws with. */
+int  Pc_Rt_TextureName(int pageWord, int clutWord, int u, int v, char out[9], int* outRow);
 
 /* Location marker: free camera with a mouse pointer; a left click logs what is
  * under it. Hold the right mouse button to look around. */

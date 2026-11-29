@@ -38,7 +38,7 @@ static int s_markCount = 0;
 /* The last mark, for the panel in the corner of the screen (pc_freecam_hud.c):
  * the texture as the game holds it and the lines the log got, so one
  * screenshot carries the surface and what it is. */
-#define LOCMARK_HUD_ROWS 7
+#define LOCMARK_HUD_ROWS 8
 static char           s_hudName[48];
 static char           s_hudRows[LOCMARK_HUD_ROWS][160];
 static int            s_hudRowCount = 0;
@@ -242,6 +242,8 @@ static void LocMarker_Report(const PsyXPickResult* r)
     char   toast[96];
     double world[3];
     int    named;
+    int    row;
+    char   exact[48];
 
     if (!r->hit)
     {
@@ -250,7 +252,12 @@ static void LocMarker_Report(const PsyXPickResult* r)
     }
 
     s_markCount++;
-    named = Pc_Rt_TextureName(r->page, r->clut, r->u[0], r->v[0], name);
+    named = Pc_Rt_TextureName(r->page, r->clut, r->u[0], r->v[0], name, &row);
+    /* The file is a page of several pictures: the line for this one alone is
+     * its palette row and the texel rectangle this polygon draws from. */
+    exact[0] = '\0';
+    if (named && row >= 0)
+        snprintf(exact, sizeof(exact), "%s/%d@%d,%d,%d,%d", name, row, r->uvLo[0], r->uvLo[1], r->uvHi[0], r->uvHi[1]);
 
     SH_DBG_ECHO("[LOCMARK] ==================== MARK #%d ====================", s_markCount);
     SH_DBG_ECHO("[LOCMARK] #%d map      : %s (index %d), room %d", s_markCount,
@@ -262,6 +269,8 @@ static void LocMarker_Report(const PsyXPickResult* r)
     else if (named)
     {
         SH_DBG_ECHO("[LOCMARK] #%d texture  : %s   <-- the name rt_materials.txt takes", s_markCount, name);
+        if (exact[0] != '\0')
+            SH_DBG_ECHO("[LOCMARK] #%d             palette row %d of it; this picture alone:  %s 0.6", s_markCount, row, exact);
     }
     else
     {
@@ -306,7 +315,10 @@ static void LocMarker_Report(const PsyXPickResult* r)
         const int textured = r->pool || !(r->page & 0x80);
         int       n = 0;
 
-        snprintf(s_hudName, sizeof(s_hudName), "%s", !textured ? "untextured" : (named ? name : "not a map texture"));
+        if (named && row >= 0)
+            snprintf(s_hudName, sizeof(s_hudName), "%s  row %d", name, row);
+        else
+            snprintf(s_hudName, sizeof(s_hudName), "%s", !textured ? "untextured" : (named ? name : "not a map texture"));
         snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "mark\t#%d, %s room %d", s_markCount,
                  MapRegistry_GetName(g_CurrentMapIdx), (int)g_SavegamePtr->mapRoomIdx);
         if (r->pool)
@@ -335,7 +347,9 @@ static void LocMarker_Report(const PsyXPickResult* r)
         }
         if (textured && named)
         {
-            snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "rt_materials\t%s 0.6", name);
+            snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "rt_materials\t%s 0.6", exact[0] ? exact : name);
+            if (exact[0])
+                snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "whole file\t%s 0.6", name);
         }
         else if (textured && ((r->page >> 5) & 3) < 2)
         {
