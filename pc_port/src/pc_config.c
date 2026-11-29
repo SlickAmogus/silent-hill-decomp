@@ -132,6 +132,9 @@ s_PcConfig g_PcConfig = {
     .rtAo                    = 0,
     .rtAoSamples             = 4,
     .rtDenoise               = 1,
+    .rtGi                    = 0,
+    .rtGiSamples             = 2,
+    .rtGiStrength            = 1.0f,
     .rtAoStrength            = 0.8f,
     .rtAoRadius              = 256.0f,
     .rtHalfRes               = 0,
@@ -1445,6 +1448,20 @@ else if (strcmp(key, "enable_plugins") == 0)
         else if (strcmp(key, "rt_denoise") == 0)
         {
             g_PcConfig.rtDenoise = atoi(value) ? 1 : 0;
+        }
+        else if (strcmp(key, "rt_gi") == 0)
+        {
+            g_PcConfig.rtGi = atoi(value) ? 1 : 0;
+        }
+        else if (strcmp(key, "rt_gi_samples") == 0)
+        {
+            int v = atoi(value);
+            g_PcConfig.rtGiSamples = (v < 1) ? 1 : ((v > 8) ? 8 : v);
+        }
+        else if (strcmp(key, "rt_gi_strength") == 0)
+        {
+            float v = (float)atof(value);
+            g_PcConfig.rtGiStrength = (v < 0.0f) ? 0.0f : ((v > 4.0f) ? 4.0f : v);
         }
         else if (strcmp(key, "rt_ao_samples") == 0)
         {

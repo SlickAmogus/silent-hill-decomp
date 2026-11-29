@@ -328,6 +328,9 @@ typedef struct {
     int rtAo;                /* 1 = ray-traced ambient occlusion (config key: rt_ao); default 0 */
     int rtAoSamples;         /* occlusion rays per pixel, 1..16 (config key: rt_ao_samples); default 4 */
     int rtDenoise;           /* blend ray-traced shadows and occlusion over frames (config key: rt_denoise); default 1 */
+    int rtGi;                /* the flashlight's light bouncing off what it lights (config key: rt_gi); default 0 */
+    int rtGiSamples;         /* bounce rays per pixel, 1..8 (config key: rt_gi_samples); default 2 */
+    float rtGiStrength;      /* bounce light scale, 0..4 (config key: rt_gi_strength); default 1.0 */
     float rtAoStrength;      /* how dark a fully closed-in corner gets, 0..1 (config key: rt_ao_strength); default 0.8 */
     float rtAoRadius;        /* how far a surface looks for what closes it in, world units of 1/256 m (config key: rt_ao_radius); default 256 */
     int rtHalfRes;           /* 1 = the ray tracer works at half the picture's size each way (config key: rt_half_resolution); default 0 */

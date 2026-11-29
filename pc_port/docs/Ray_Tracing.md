@@ -51,6 +51,9 @@ When any of them is missing the shadow map is used, and the log says why in one
 | `rt_half_resolution` | `rthalf` | 0 | 1 = everything is traced at half the picture's size each way, about a quarter of the work |
 | `rt_shadow_softness` | `rtsoft` | 10 | radius of the flashlight lens the rays sample, in view units. 0 = hard shadows. Larger values widen the soft edge with distance from the object casting it |
 | `rt_denoise` | `rtdenoise` | 1 | 1 = shadows and occlusion are blended with the frames before, so few rays look clean |
+| `rt_gi` | `rtgi 0` / `rtgi 1` | 0 | 1 = the flashlight's (or the match's) light bounces off what it lights |
+| `rt_gi_strength` | `rtgi <strength> [rays]` | 1.0 | how bright the bounce is, 0 to 4 |
+| `rt_gi_samples` | `rtgi <strength> <rays>` | 2 | bounce rays per pixel, 1 to 8 |
 
 The existing `shadowstrength` setting applies to both kinds of shadow.
 
@@ -74,6 +77,24 @@ was just uncovered starts over instead of smearing. A shadow edge that has
 moved on leaves at once, since history is kept within the spread of the
 current frame round the pixel. Reflections are not blended, as what a mirror
 shows moves differently from the mirror.
+
+## Bounce light
+
+With `rt_gi = 1` the light of the flashlight or the match bounces: where the
+beam lands, that surface lights what is around it, tinted by its own colour.
+A beam on a wooden floor warms the walls beside it and the corner past the
+edge of the beam. Only the light Harry carries bounces. The rest of the
+game's light is painted into the world and already looks bounced; bouncing it
+again would wash the rooms out.
+
+Each pixel sends a few rays (`rt_gi_samples`) over the side its surface faces.
+Where one lands on a surface the light reaches, with its own shadow ray, that
+surface's colour and light come back. A few rays a pixel are grainy, so the
+bounce is always blended over frames (as with `rt_denoise`) and then spread
+along the surface it lands on. Mirrors and characters take none.
+
+It is strongest in small rooms. In open places, or over a grating, little
+comes back.
 
 ## What changes on screen
 

@@ -2158,6 +2158,33 @@ void Pc_ConsoleExec(const char* line)
         cprintf("ray-traced ambient occlusion: %s, strength %.2f, %d rays, radius %.0f (%s)",
                 g_PcConfig.rtAo ? "on" : "off", g_PcConfig.rtAoStrength, g_PcConfig.rtAoSamples, g_PcConfig.rtAoRadius,
                 GR_RtShadowStatus());
+    } else if (strcmp(cmd, "RTGI") == 0) {
+        /* Bounce light: "rtgi 0|1", or "rtgi <strength 0..4> [rays 1..8]". */
+        extern void        Pc_Rt_ApplyConfig(void);
+        extern const char* GR_RtShadowStatus(void);
+        if (arg[0]) {
+            float strength = -1.0f;
+            int   rays = -1;
+            char  b[16];
+            int   n = sscanf(arg, "%f %d", &strength, &rays);
+            if (n >= 1 && (strcmp(arg, "0") == 0 || strcmp(arg, "1") == 0)) {
+                g_PcConfig.rtGi = atoi(arg);
+            } else if (n >= 1) {
+                g_PcConfig.rtGi         = 1;
+                g_PcConfig.rtGiStrength = (strength < 0.0f) ? 0.0f : ((strength > 4.0f) ? 4.0f : strength);
+                snprintf(b, sizeof(b), "%.2f", g_PcConfig.rtGiStrength);
+                PcConfig_SaveKeyValue("rt_gi_strength", b);
+                if (n >= 2) {
+                    g_PcConfig.rtGiSamples = (rays < 1) ? 1 : ((rays > 8) ? 8 : rays);
+                    snprintf(b, sizeof(b), "%d", g_PcConfig.rtGiSamples);
+                    PcConfig_SaveKeyValue("rt_gi_samples", b);
+                }
+            }
+            PcConfig_SaveKeyValue("rt_gi", g_PcConfig.rtGi ? "1" : "0");
+            Pc_Rt_ApplyConfig();
+        }
+        cprintf("ray-traced bounce light: %s, strength %.2f, %d rays (%s); needs the flashlight or the match lit",
+                g_PcConfig.rtGi ? "on" : "off", g_PcConfig.rtGiStrength, g_PcConfig.rtGiSamples, GR_RtShadowStatus());
     } else if (strcmp(cmd, "RTDENOISE") == 0) {
         /* Blending ray-traced shadows and occlusion over frames: "rtdenoise 0|1". */
         extern void        Pc_Rt_ApplyConfig(void);

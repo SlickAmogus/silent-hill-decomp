@@ -727,6 +727,9 @@ void Pc_Rt_ApplyConfig(void)
     g_PsyX_UseRtAo          = g_PcConfig.rtAo;
     g_PsyX_RtAoSamples      = g_PcConfig.rtAoSamples;
     g_PsyX_RtDenoise        = g_PcConfig.rtDenoise;
+    g_PsyX_UseRtGi          = g_PcConfig.rtGi;
+    g_PsyX_RtGiSamples      = g_PcConfig.rtGiSamples;
+    g_PsyX_RtGiStrength     = g_PcConfig.rtGiStrength;
     g_PsyX_RtAoStrength     = g_PcConfig.rtAoStrength;
     g_PsyX_RtAoRadius       = g_PcConfig.rtAoRadius;
     g_PsyX_RtScaleDiv       = g_PcConfig.rtHalfRes ? 2 : 1;
