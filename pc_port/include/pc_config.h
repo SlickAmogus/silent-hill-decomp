@@ -625,6 +625,7 @@ typedef struct {
      * default); 2 = the original game: 1, and the clip also fills from the
      * reserve the moment the gun is raised, silently. (config key: auto_reload) */
     int autoReload;
+    int foliageMode; /* 1 = original, 2 = fixed cards, 3 = volumetric crowns */
 } s_PcConfig;
 
 extern s_PcConfig g_PcConfig;

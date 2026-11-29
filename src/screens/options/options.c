@@ -233,6 +233,8 @@ static const s_PcOpt PCOPT_G[] = {
 /* Page 2: who you play as and where a New Game starts. Every other page was at
  * the 11-row ceiling when Dithering joined Graphics. */
 static const s_PcOpt PCOPT_N[] = {
+    { "Foliage", &g_PcConfig.foliageMode, "foliage_mode", (const int[]){1,2,3}, 3,
+      (const char* const[]){"1: Original", "2: Fixed cards", "3: 3D foliage"}, NULL, 1, PCK_INT },
     /* Opens the Character Select screen (pc_chara_select.c). */
     { "Character_Customization", NULL,                NULL,                   NULL,      0, NULL,      NULL,                          0, PCK_CHARA  },
     /* The Essential QoL Mods, to install or remove (pc_qol_mods.c): the

@@ -2326,11 +2326,10 @@ void Pc_ConsoleExec(const char* line)
                 g_PcConfig.disableCulling ? "OFF (draw everything)" : "ON (retail PVS + frustum)",
                 g_PcConfig.disableCulling);
     } else if (strcmp(cmd, "TREECARDS") == 0) {
-        extern int g_PcTreeCards;
-        if (arg[0] == '1') g_PcTreeCards = 1;
-        else if (arg[0] == '0') g_PcTreeCards = 0;
-        else g_PcTreeCards = !g_PcTreeCards;
-        cprintf("near tree foliage (PGXP): %s", g_PcTreeCards ? "world-space cards" : "original billboards");
+        /* Keep the trial command's old numbering, without saving settings. */
+        if (arg[0] >= '0' && arg[0] <= '2' && !arg[1])
+            g_PcConfig.foliageMode = arg[0] - '0' + 1;
+        cprintf("tree/bush foliage: %d (menu numbering; 2/3 require PGXP)", g_PcConfig.foliageMode);
     } else if (strcmp(cmd, "NIGHTCULL") == 0) {
         extern int g_PcNightCull;
         if (arg[0] == '1') g_PcNightCull = 1;

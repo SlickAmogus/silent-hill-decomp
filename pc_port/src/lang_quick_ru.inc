@@ -2,6 +2,10 @@
 /* Russian for Character Select / Additional Characters on a Russian disc,
  * which has no pack to carry QUICK. keys. { en, ru }, UTF-8. */
 { "Character Select", "Выбор персонажа" },
+{ "Foliage", "Листва" },
+{ "1: Original", "1: Оригинал" },
+{ "2: Fixed cards", "2: Плоскости" },
+{ "3: 3D foliage", "3: Объёмная листва" },
 { "Additional Characters...", "Дополнительные персонажи..." },
 { "Additional Characters", "Дополнительные персонажи" },
 { "No preview", "Нет предпросмотра" },

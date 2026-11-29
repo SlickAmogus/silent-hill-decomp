@@ -5669,13 +5669,18 @@ void func_8005B55C(GsCOORDINATE2* coord) // 0x8005B55C
 }
 
 #ifdef SH_PC_PORT
-/* Local trial: use the original crown cards, but fix their azimuth in world
- * space. Far trees and the separate bush recipe keep the stock billboard. */
-int g_PcTreeCards = 1;
+static void Pc_TreeQuadProject(POLY_GT4* poly, SVECTOR v[4])
+{
+    extern unsigned short g_PsyX_RtpSz[4];
+    long p = 0, flags = 0;
+    RotTransPers4(&v[0], &v[1], &v[2], &v[3], (long*)&poly->x0, (long*)&poly->x1,
+                 (long*)&poly->x2, (long*)&poly->x3, &p, &flags);
+    /* Keep every corner in world space through near clipping. */
+    PsyX_SetNextPrimSzActor(g_PsyX_RtpSz[0], g_PsyX_RtpSz[1], g_PsyX_RtpSz[2], g_PsyX_RtpSz[3], 4);
+}
 
 static void Pc_TreeCardProject(POLY_GT4* poly, const s_800AE204* leaf, s32 angle)
 {
-    extern unsigned short g_PsyX_RtpSz[4];
     const s32 dx = Q12_MULT(leaf->field_6, Math_Cos(angle));
     const s32 dz = Q12_MULT(leaf->field_6, Math_Sin(angle));
     const s32 x = leaf->position.vx, y = leaf->position.vy, z = leaf->position.vz;
@@ -5688,13 +5693,33 @@ static void Pc_TreeCardProject(POLY_GT4* poly, const s_800AE204* leaf, s32 angle
                     {x + dx + tx/2, y - h, z + dz + tz/2, 0},
                     {x - dx + tx/2, y - h, z - dz + tz/2, 0},
                     {x, y, z, 0}};
-    long p = 0, flags = 0;
-    RotTransPers4(&v[0], &v[1], &v[2], &v[3], (long*)&poly->x0, (long*)&poly->x1,
-                 (long*)&poly->x2, (long*)&poly->x3, &p, &flags);
-    /* RotTransPers4 records each corner's view position for the PGXP near
-     * clipper. Never turn individual cards into billboards on GTE saturation:
-     * that made the crown visibly flip as the camera turned. */
-    PsyX_SetNextPrimSzActor(g_PsyX_RtpSz[0], g_PsyX_RtpSz[1], g_PsyX_RtpSz[2], g_PsyX_RtpSz[3], 4);
+    Pc_TreeQuadProject(poly, v);
+}
+
+/* One faceted volume per original foliage clump.
+ * The atlas still cuts out the leaves, but none of the surfaces are cards
+ * passing through the centre. Four packets form eight triangular faces. */
+static void Pc_TreeVolumeDraw(POLY_GT4* poly, const s_800AE204* leaf, s32 angle,
+                              GsOT_TAG* tag, bool far, u32 depth)
+{
+    const POLY_GT4 material = *poly;
+    const s32 x = leaf->position.vx, y = leaf->position.vy, z = leaf->position.vz;
+    const s32 h = leaf->field_8;
+    const s32 dx = Q12_MULT(leaf->field_6, Math_Cos(angle));
+    const s32 dz = Q12_MULT(leaf->field_6, Math_Sin(angle));
+    const s32 ox = -dz * 3 / 4, oz = dx * 3 / 4;
+    const SVECTOR ring[4] = {{x+dx,y-h,z+dz,0}, {x+ox,y-h,z+oz,0},
+                             {x-dx,y-h,z-dz,0}, {x-ox,y-h,z-oz,0}};
+    for (s32 i = 0; i < 4; i++, poly++)
+    {
+        SVECTOR v[4] = {{x+ox/5,y-2*h,z+oz/5,0}, ring[i], ring[(i+1)&3], {x,y,z,0}};
+        *poly = material;
+        Pc_TreeQuadProject(poly, v);
+        if (far)
+            Pc_FarOtAdd(poly, depth);
+        else
+            addPrim(tag, poly);
+    }
 }
 #endif
 
@@ -5737,6 +5762,8 @@ void Gfx_BillboardDraw(s32 arg0, q19_12 posX, q19_12 posY, q19_12 posZ, GsOT* ot
 #ifdef SH_PC_PORT
     s32               pcBillboardSz;
     bool              pcTreeCards;
+    bool              pcTreeVolume;
+    PACKET*           pcPacketEnd;
     s32               pcTreePhase;
 #endif
 
@@ -5751,11 +5778,15 @@ void Gfx_BillboardDraw(s32 arg0, q19_12 posX, q19_12 posY, q19_12 posZ, GsOT* ot
     Vw_WorldScreenMatrixAtPositionGet(&matrix_sp18[0], posX, posY, posZ);
 #ifdef SH_PC_PORT
     {
+        extern PACKET* Pc_PacketBuf_End(void);
         const MATRIX* view = &matrix_sp18[0];
-        pcTreeCards = g_PcTreeCards && g_PsxUsePgxp && arg0 == 1 &&
-            (s64)view->t[0]*view->t[0] + (s64)view->t[1]*view->t[1] +
-            (s64)view->t[2]*view->t[2] < (24 * 256) * (24 * 256);
+        pcTreeCards = g_PcConfig.foliageMode >= 2 && g_PsxUsePgxp && (arg0 == 1 || arg0 == 2);
+        /* Entire group is behind the eye (stock foliage extents < 6 units). */
+        if (pcTreeCards && view->t[2] < -6 * 256)
+            return;
         pcTreePhase = (((u32)posX >> 7) ^ ((u32)posZ >> 4)) & 0xFFF;
+        pcPacketEnd = Pc_PacketBuf_End();
+        pcTreeVolume = pcTreeCards && g_PcConfig.foliageMode == 3 && pcPacketEnd != NULL;
     }
 #endif
 
@@ -5924,6 +5955,11 @@ void Gfx_BillboardDraw(s32 arg0, q19_12 posX, q19_12 posY, q19_12 posZ, GsOT* ot
         {
             s32 tpage = 0x2C;
             s32 clut  = 0x8C;
+#ifdef SH_PC_PORT
+            const bool volume = pcTreeVolume && pcPacketEnd - (PACKET*)poly_gt4 >= 4 * (ptrdiff_t)sizeof(*poly_gt4);
+            if (pcTreeCards && pcPacketEnd != NULL && pcPacketEnd - (PACKET*)poly_gt4 < (ptrdiff_t)sizeof(*poly_gt4))
+                break;
+#endif
 
             *(s32*)&poly_gt4->r0 = *(s32*)&sp58[0];
             *(s32*)&poly_gt4->r1 = *(s32*)&sp58[1];
@@ -5944,7 +5980,12 @@ void Gfx_BillboardDraw(s32 arg0, q19_12 posX, q19_12 posY, q19_12 posZ, GsOT* ot
             *(s16*)&poly_gt4->u3 = *(s16*)&temp_fp->field_A;
 
 #ifdef SH_PC_PORT
-            if (pcTreeCards)
+            if (volume)
+            {
+                /* Project the facets after filling the shared material. */
+                setXY4(poly_gt4, 0, 0, 0, 0, 0, 0, 0, 0);
+            }
+            else if (pcTreeCards)
                 Pc_TreeCardProject(poly_gt4, curPtr,
                     (pcTreePhase + (s32)(curPtr - temp_fp->ptr_0) * 1265) & 0xFFF);
             else
@@ -5983,6 +6024,17 @@ void Gfx_BillboardDraw(s32 arg0, q19_12 posX, q19_12 posY, q19_12 posZ, GsOT* ot
                     poly_gt4->p3 = 0;
                 }
                 poly_gt4->pad2 = poly_gt4->p1; /* v0 fog (uniform billboard) */
+
+                if (volume)
+                {
+                    Pc_TreeVolumeDraw(poly_gt4, curPtr,
+                        (pcTreePhase + (s32)(curPtr - temp_fp->ptr_0) * 1265) & 0xFFF,
+                        &ot_arg4->org[MIN(temp_v0_2 >> arg5, ORDERING_TABLE_SIZE - 1)],
+                        s_pcFarOtActive && (temp_v0_2 >> arg5) >= ORDERING_TABLE_SIZE - 1,
+                        (u32)pcBillboardSz);
+                    poly_gt4 += 4;
+                    continue;
+                }
 
                 /* PGXP: billboard corners are built in screen space from the one
                  * projected centre (field_1C) — the 4th vertex IS that centre, so

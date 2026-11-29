@@ -22,6 +22,7 @@ static float PcCfg_ClampF(float v, float lo, float hi)
 
 
 s_PcConfig g_PcConfig = {
+    .foliageMode    = 2,
     .windowWidth    = 640,
     .windowHeight   = 480,
     .fullscreen     = 0,
@@ -836,6 +837,12 @@ void PcConfig_Load(const char* path)
         else if (strcmp(key, "use_pgxp") == 0)
         {
             g_PcConfig.usePgxp = (atoi(value) != 0);
+        }
+        else if (strcmp(key, "foliage_mode") == 0)
+        {
+            int v = atoi(value);
+            if (v >= 1 && v <= 3)
+                g_PcConfig.foliageMode = v;
         }
         else if (strcmp(key, "pgxp_snow") == 0)
         {
