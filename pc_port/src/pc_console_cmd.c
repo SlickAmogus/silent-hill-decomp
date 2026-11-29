@@ -2158,6 +2158,15 @@ void Pc_ConsoleExec(const char* line)
         cprintf("ray-traced ambient occlusion: %s, strength %.2f, %d rays, radius %.0f (%s)",
                 g_PcConfig.rtAo ? "on" : "off", g_PcConfig.rtAoStrength, g_PcConfig.rtAoSamples, g_PcConfig.rtAoRadius,
                 GR_RtShadowStatus());
+    } else if (strcmp(cmd, "RTDENOISE") == 0) {
+        /* Blending ray-traced shadows and occlusion over frames: "rtdenoise 0|1". */
+        extern void        Pc_Rt_ApplyConfig(void);
+        if (arg[0]) {
+            g_PcConfig.rtDenoise = atoi(arg) ? 1 : 0;
+            PcConfig_SaveKeyValue("rt_denoise", g_PcConfig.rtDenoise ? "1" : "0");
+            Pc_Rt_ApplyConfig();
+        }
+        cprintf("ray tracing frame blending: %s", g_PcConfig.rtDenoise ? "on" : "off");
     } else if (strcmp(cmd, "RTX") == 0) {
         /* All ray tracing off and back on, for a before-and-after: "rtx"
          * flips it, "rtx 0" / "rtx 1". Nothing is saved: on is what the

@@ -131,6 +131,7 @@ s_PcConfig g_PcConfig = {
     .rtReflections           = 0,
     .rtAo                    = 0,
     .rtAoSamples             = 4,
+    .rtDenoise               = 1,
     .rtAoStrength            = 0.8f,
     .rtAoRadius              = 256.0f,
     .rtHalfRes               = 0,
@@ -1440,6 +1441,10 @@ else if (strcmp(key, "enable_plugins") == 0)
         else if (strcmp(key, "rt_ao") == 0)
         {
             g_PcConfig.rtAo = atoi(value) ? 1 : 0;
+        }
+        else if (strcmp(key, "rt_denoise") == 0)
+        {
+            g_PcConfig.rtDenoise = atoi(value) ? 1 : 0;
         }
         else if (strcmp(key, "rt_ao_samples") == 0)
         {

@@ -50,6 +50,7 @@ When any of them is missing the shadow map is used, and the log says why in one
 | `rt_ao_radius` | `rtao <strength> <rays> <radius>` | 256 | how far a surface looks for what closes it in, in units of 1/256 m |
 | `rt_half_resolution` | `rthalf` | 0 | 1 = everything is traced at half the picture's size each way, about a quarter of the work |
 | `rt_shadow_softness` | `rtsoft` | 10 | radius of the flashlight lens the rays sample, in view units. 0 = hard shadows. Larger values widen the soft edge with distance from the object casting it |
+| `rt_denoise` | `rtdenoise` | 1 | 1 = shadows and occlusion are blended with the frames before, so few rays look clean |
 
 The existing `shadowstrength` setting applies to both kinds of shadow.
 
@@ -62,6 +63,17 @@ and needs no textures marked. The flashlight's own light is not dimmed by it.
 
 Surfaces that show a reflection go without it, and so do add-on characters
 drawn from their own models.
+
+## Blending frames
+
+With `rt_denoise = 1` each pixel's shadow and occlusion are blended with what
+the same surface showed over the last frames (up to 12). The camera's motion
+carries each pixel back to where it was in the frame before, and the history
+there counts only where the same surface was stored: anything that moved or
+was just uncovered starts over instead of smearing. A shadow edge that has
+moved on leaves at once, since history is kept within the spread of the
+current frame round the pixel. Reflections are not blended, as what a mirror
+shows moves differently from the mirror.
 
 ## What changes on screen
 
