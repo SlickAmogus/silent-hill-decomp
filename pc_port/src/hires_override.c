@@ -686,6 +686,30 @@ void HiresOverride_PoolSlotSetNativeClut(int slotId, int clutX, int clutY)
     g_poolSlots[slotId].nativeClutY = (short)clutY;
 }
 
+/* The palette a pool slot's texture had on the disc, and that of one of its
+ * rows: what names the texture (the map's texture list knows it by that). */
+int HiresOverride_PoolSlotNativeClut(int slotId, int* clutX, int* clutY)
+{
+    if (!g_initialized || slotId < 0 || slotId >= HIRES_POOL_SLOT_MAX || g_poolSlots[slotId].nativeClutX < 0)
+        return 0;
+    *clutX = g_poolSlots[slotId].nativeClutX;
+    *clutY = g_poolSlots[slotId].nativeClutY;
+    return 1;
+}
+
+int HiresOverride_PoolClutToNative(int clutWord)
+{
+    const int q = ((clutWord >> 6) & 0x3FF) - HIRES_POOL_CLUT_ROW_BASE;
+    int       slotId, cx, cy;
+
+    if (!(clutWord & 0x8000) || q < 0)
+        return -1;
+    slotId = (q / HIRES_POOL_MAX_ROWS) * 64 + (clutWord & 0x3F);
+    if (!HiresOverride_PoolSlotNativeClut(slotId, &cx, &cy))
+        return -1;
+    return (((cy + q % HIRES_POOL_MAX_ROWS) & 0x1FF) << 6) | ((cx >> 4) & 0x3F);
+}
+
 /* A restamped prim clut must encode a BACKED pool slot. The rebase in
  * Model_MaterialFlagsApply is pure arithmetic -- field_10 + (prim - field_12)
  * -- and whenever a prim's carried base disagrees with field_12 (reload /

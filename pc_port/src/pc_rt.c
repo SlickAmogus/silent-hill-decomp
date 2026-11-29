@@ -207,6 +207,17 @@ int Pc_Rt_TextureName(int pageWord, int clutWord, int u, int v, char out[9])
     {
         return 0;
     }
+    /* A pool texture's clut word names its slot; the disc palette behind the
+     * slot names the texture. Matched as it stands, a pool word fell on
+     * whatever texture's palette happened to sit at the foot of VRAM. */
+    if (clutWord & 0x8000)
+    {
+        clutWord = HiresOverride_PoolClutToNative(clutWord);
+        if (clutWord < 0)
+        {
+            return 0;
+        }
+    }
     q.clutWord = clutWord;
     q.out      = out;
     q.found    = 0;
@@ -258,6 +269,25 @@ static int Rt_ReflectiveVisit(const s_Texture* tex, void* user)
         set->list[set->count].clutRow0 = (unsigned short)tex->imageDesc.clutY;
         set->list[set->count].strength = mat->strength;
         set->count++;
+
+        /* Drawn from the texture pool, its triangles carry the slot's clut
+         * word instead: a rule for each slot that holds it. */
+        {
+            int slot, cx, cy;
+
+            for (slot = 0; slot < HIRES_POOL_SLOT_MAX && set->count < RT_MATERIAL_MAX; slot++)
+            {
+                if (!HiresOverride_PoolSlotNativeClut(slot, &cx, &cy) || cx != tex->imageDesc.clutX ||
+                    cy < tex->imageDesc.clutY || cy >= tex->imageDesc.clutY + 16)
+                {
+                    continue;
+                }
+                set->list[set->count]          = set->list[set->count - 1];
+                set->list[set->count].clutX6   = (unsigned short)(slot % 64);
+                set->list[set->count].clutRow0 = (unsigned short)(HIRES_POOL_CLUT_ROW_BASE + (slot / 64) * HIRES_POOL_MAX_ROWS);
+                set->count++;
+            }
+        }
     }
     return 0;
 }

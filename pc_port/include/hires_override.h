@@ -147,6 +147,11 @@ void HiresOverride_LogStats(void);
 #define HIRES_POOL_CLUT_ROW_BASE  512
 #define HIRES_POOL_SLOT_MAX       512
 #define HIRES_POOL_MAX_ROWS       16
+
+/* A pool slot's palette on the disc, and the disc palette word of a pool clut
+ * word (-1 when the slot's origin is not known). */
+int HiresOverride_PoolSlotNativeClut(int slotId, int* clutX, int* clutY);
+int HiresOverride_PoolClutToNative(int clutWord);
 #define HIRES_POOL_CHARA_SLOT_BASE 256
 
 /* Play-as player body TIM (pc_playas.c) — first id past the chara range

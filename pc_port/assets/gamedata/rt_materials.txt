@@ -19,3 +19,6 @@
 # "rtmaterials" in the console re-reads this file while the game runs.
 
 DWAVE 0.9 0.34
+
+# The symbol on the floor of the sewers: faint, smudged metal.
+DRU05F 0.15 1.0
