@@ -5668,6 +5668,61 @@ void func_8005B55C(GsCOORDINATE2* coord) // 0x8005B55C
     }
 }
 
+#ifdef SH_PC_PORT
+static void Pc_TreeQuadProject(POLY_GT4* poly, SVECTOR v[4])
+{
+    extern unsigned short g_PsyX_RtpSz[4];
+    long p = 0, flags = 0;
+    RotTransPers4(&v[0], &v[1], &v[2], &v[3], (long*)&poly->x0, (long*)&poly->x1,
+                 (long*)&poly->x2, (long*)&poly->x3, &p, &flags);
+    /* Keep every corner in world space through near clipping. */
+    PsyX_SetNextPrimSzActor(g_PsyX_RtpSz[0], g_PsyX_RtpSz[1], g_PsyX_RtpSz[2], g_PsyX_RtpSz[3], 4);
+}
+
+static void Pc_TreeCardProject(POLY_GT4* poly, const s_800AE204* leaf, s32 angle)
+{
+    const s32 dx = Q12_MULT(leaf->field_6, Math_Cos(angle));
+    const s32 dz = Q12_MULT(leaf->field_6, Math_Sin(angle));
+    const s32 x = leaf->position.vx, y = leaf->position.vy, z = leaf->position.vz;
+    const s32 h = leaf->field_8;
+    /* Preserve the diamond and bottom anchor. A slight lean gives the card
+     * some coverage from elevated cameras without changing its vertical size. */
+    const s32 tx = -Q12_MULT(h / 2, Math_Sin(angle));
+    const s32 tz =  Q12_MULT(h / 2, Math_Cos(angle));
+    SVECTOR v[4] = {{x + tx, y - 2*h, z + tz, 0},
+                    {x + dx + tx/2, y - h, z + dz + tz/2, 0},
+                    {x - dx + tx/2, y - h, z - dz + tz/2, 0},
+                    {x, y, z, 0}};
+    Pc_TreeQuadProject(poly, v);
+}
+
+/* One faceted volume per original foliage clump.
+ * The atlas still cuts out the leaves, but none of the surfaces are cards
+ * passing through the centre. Four packets form eight triangular faces. */
+static void Pc_TreeVolumeDraw(POLY_GT4* poly, const s_800AE204* leaf, s32 angle,
+                              GsOT_TAG* tag, bool far, u32 depth)
+{
+    const POLY_GT4 material = *poly;
+    const s32 x = leaf->position.vx, y = leaf->position.vy, z = leaf->position.vz;
+    const s32 h = leaf->field_8;
+    const s32 dx = Q12_MULT(leaf->field_6, Math_Cos(angle));
+    const s32 dz = Q12_MULT(leaf->field_6, Math_Sin(angle));
+    const s32 ox = -dz * 3 / 4, oz = dx * 3 / 4;
+    const SVECTOR ring[4] = {{x+dx,y-h,z+dz,0}, {x+ox,y-h,z+oz,0},
+                             {x-dx,y-h,z-dz,0}, {x-ox,y-h,z-oz,0}};
+    for (s32 i = 0; i < 4; i++, poly++)
+    {
+        SVECTOR v[4] = {{x+ox/5,y-2*h,z+oz/5,0}, ring[i], ring[(i+1)&3], {x,y,z,0}};
+        *poly = material;
+        Pc_TreeQuadProject(poly, v);
+        if (far)
+            Pc_FarOtAdd(poly, depth);
+        else
+            addPrim(tag, poly);
+    }
+}
+#endif
+
 void Gfx_BillboardDraw(s32 arg0, q19_12 posX, q19_12 posY, q19_12 posZ, GsOT* ot_arg4, s32 arg5) // 0x8005B62C
 {
     MATRIX            matrix_sp18[2];
@@ -5706,6 +5761,10 @@ void Gfx_BillboardDraw(s32 arg0, q19_12 posX, q19_12 posY, q19_12 posZ, GsOT* ot
     POLY_G4*          poly_g4;
 #ifdef SH_PC_PORT
     s32               pcBillboardSz;
+    bool              pcTreeCards;
+    bool              pcTreeVolume;
+    PACKET*           pcPacketEnd;
+    s32               pcTreePhase;
 #endif
 
     temp_fp = &D_800AE4DC[arg0];
@@ -5717,6 +5776,19 @@ void Gfx_BillboardDraw(s32 arg0, q19_12 posX, q19_12 posY, q19_12 posZ, GsOT* ot
     sp494   = g_WorldEnvWork.isFogEnabled ? MIN(temp_v1, FOG_FAR_DIST()) : temp_v1;
     SH_WHOLEMAP_FARCAP(sp494);
     Vw_WorldScreenMatrixAtPositionGet(&matrix_sp18[0], posX, posY, posZ);
+#ifdef SH_PC_PORT
+    {
+        extern PACKET* Pc_PacketBuf_End(void);
+        const MATRIX* view = &matrix_sp18[0];
+        pcTreeCards = g_PcConfig.foliageMode >= 2 && g_PsxUsePgxp && (arg0 == 1 || arg0 == 2);
+        /* Entire group is behind the eye (stock foliage extents < 6 units). */
+        if (pcTreeCards && view->t[2] < -6 * 256)
+            return;
+        pcTreePhase = (((u32)posX >> 7) ^ ((u32)posZ >> 4)) & 0xFFF;
+        pcPacketEnd = Pc_PacketBuf_End();
+        pcTreeVolume = pcTreeCards && g_PcConfig.foliageMode == 3 && pcPacketEnd != NULL;
+    }
+#endif
 
     // @hack Pointer needed for match, is there a way to remove this?
     // `Gfx_FogOverlayQuadDraw` `Gfx_MeshDraw` `func_8005AC50` all seem to do similar thing without needing pointer?
@@ -5875,11 +5947,19 @@ void Gfx_BillboardDraw(s32 arg0, q19_12 posX, q19_12 posY, q19_12 posZ, GsOT* ot
         }
 #endif
 
-        if (temp_v0_2 > 32 && temp_a0 < sp494)
+        if ((temp_v0_2 > 32
+#ifdef SH_PC_PORT
+             || pcTreeCards
+#endif
+            ) && temp_a0 < sp494)
         {
             s32 tpage = 0x2C;
             s32 clut  = 0x8C;
-            temp_lo_2 = Q12(sp498) / temp_a0;
+#ifdef SH_PC_PORT
+            const bool volume = pcTreeVolume && pcPacketEnd - (PACKET*)poly_gt4 >= 4 * (ptrdiff_t)sizeof(*poly_gt4);
+            if (pcTreeCards && pcPacketEnd != NULL && pcPacketEnd - (PACKET*)poly_gt4 < (ptrdiff_t)sizeof(*poly_gt4))
+                break;
+#endif
 
             *(s32*)&poly_gt4->r0 = *(s32*)&sp58[0];
             *(s32*)&poly_gt4->r1 = *(s32*)&sp58[1];
@@ -5899,14 +5979,31 @@ void Gfx_BillboardDraw(s32 arg0, q19_12 posX, q19_12 posY, q19_12 posZ, GsOT* ot
             *(s16*)&poly_gt4->u2 = sp4A8;
             *(s16*)&poly_gt4->u3 = *(s16*)&temp_fp->field_A;
 
-            temp_a0_2 = Q12_MULT(curPtr->field_8, temp_lo_2);
-            temp_v1_4 = Q12_MULT(curPtr->field_6, temp_lo_2);
-
-            setXY4(poly_gt4,
-                   field_1C.vx, field_1C.vy - (temp_a0_2 * 2),
-                   field_1C.vx + temp_v1_4, field_1C.vy - temp_a0_2,
-                   field_1C.vx - temp_v1_4, field_1C.vy - temp_a0_2,
-                   field_1C.vx, field_1C.vy);
+#ifdef SH_PC_PORT
+            if (volume)
+            {
+                /* Project the facets after filling the shared material. */
+                setXY4(poly_gt4, 0, 0, 0, 0, 0, 0, 0, 0);
+            }
+            else if (pcTreeCards)
+                Pc_TreeCardProject(poly_gt4, curPtr,
+                    (pcTreePhase + (s32)(curPtr - temp_fp->ptr_0) * 1265) & 0xFFF);
+            else
+#endif
+            {
+#ifdef SH_PC_PORT
+                temp_lo_2 = Q12(sp498) / pcBillboardSz;
+#else
+                temp_lo_2 = Q12(sp498) / (temp_v0_2 << 2);
+#endif
+                temp_a0_2 = Q12_MULT(curPtr->field_8, temp_lo_2);
+                temp_v1_4 = Q12_MULT(curPtr->field_6, temp_lo_2);
+                setXY4(poly_gt4,
+                       field_1C.vx, field_1C.vy - (temp_a0_2 * 2),
+                       field_1C.vx + temp_v1_4, field_1C.vy - temp_a0_2,
+                       field_1C.vx - temp_v1_4, field_1C.vy - temp_a0_2,
+                       field_1C.vx, field_1C.vy);
+            }
 
 #ifdef SH_PC_PORT
             /* PC billboard fog: encode fog factor in p1 pad byte.
@@ -5928,15 +6025,27 @@ void Gfx_BillboardDraw(s32 arg0, q19_12 posX, q19_12 posY, q19_12 posZ, GsOT* ot
                 }
                 poly_gt4->pad2 = poly_gt4->p1; /* v0 fog (uniform billboard) */
 
+                if (volume)
+                {
+                    Pc_TreeVolumeDraw(poly_gt4, curPtr,
+                        (pcTreePhase + (s32)(curPtr - temp_fp->ptr_0) * 1265) & 0xFFF,
+                        &ot_arg4->org[MIN(temp_v0_2 >> arg5, ORDERING_TABLE_SIZE - 1)],
+                        s_pcFarOtActive && (temp_v0_2 >> arg5) >= ORDERING_TABLE_SIZE - 1,
+                        (u32)pcBillboardSz);
+                    poly_gt4 += 4;
+                    continue;
+                }
+
                 /* PGXP: billboard corners are built in screen space from the one
                  * projected centre (field_1C) — the 4th vertex IS that centre, so
                  * with PGXP it alone matches the ring (centre W) while the other
                  * corners go affine, warping the quad ("tree-foliage spikes").
                  * Billboards are camera-facing flat quads, so affine is correct. */
-                PsyX_SetNextPrimAffine();
+                if (!pcTreeCards)
+                    PsyX_SetNextPrimAffine();
                 /* The far town is depth-tested; a billboard left on its OT
                  * bucket seed would sit at ~64u and cover every far block. */
-                if (Pc_WholeMapDrawActive())
+                if (!pcTreeCards && Pc_WholeMapDrawActive())
                     PsyX_SetNextPrimDepthSz((unsigned int)pcBillboardSz);
                 if (s_pcFarOtActive && (temp_v0_2 >> arg5) >= ORDERING_TABLE_SIZE - 1)
                     Pc_FarOtAdd(poly_gt4, (u32)pcBillboardSz);

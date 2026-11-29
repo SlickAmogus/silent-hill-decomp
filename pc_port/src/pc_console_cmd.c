@@ -2325,6 +2325,11 @@ void Pc_ConsoleExec(const char* line)
         cprintf("chunk visibility culling: %s (disable_culling=%d)",
                 g_PcConfig.disableCulling ? "OFF (draw everything)" : "ON (retail PVS + frustum)",
                 g_PcConfig.disableCulling);
+    } else if (strcmp(cmd, "TREECARDS") == 0) {
+        /* Keep the trial command's old numbering, without saving settings. */
+        if (arg[0] >= '0' && arg[0] <= '2' && !arg[1])
+            g_PcConfig.foliageMode = arg[0] - '0' + 1;
+        cprintf("tree/bush foliage: %d (menu numbering; 2/3 require PGXP)", g_PcConfig.foliageMode);
     } else if (strcmp(cmd, "NIGHTCULL") == 0) {
         extern int g_PcNightCull;
         if (arg[0] == '1') g_PcNightCull = 1;
