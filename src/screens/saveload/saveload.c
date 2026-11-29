@@ -2056,6 +2056,9 @@ void SaveScreen_LogicUpdate(void) // 0x801E649C
     s32                  gameStateSteps = g_GameWork.gameStateSteps[1];
     s_SaveScreenElement* saveEntry;
     static bool          isSaveWriteOptionSelected;
+#ifdef SH_PC_PORT
+    const s32            pcStepsAtEntry = g_GameWork.gameStateSteps[0];
+#endif
 
 #ifdef SH_PC_PORT
     /* Mouse: hover selects a save entry (and switches slot column), click
@@ -2697,7 +2700,18 @@ void SaveScreen_LogicUpdate(void) // 0x801E649C
             }
 
             // Exit save screen.
+#ifdef SH_PC_PORT
+            /* One key bound to both an enter and a cancel button (Escape on Start
+             * and Square is a common one) confirmed a load and backed out in the
+             * same frame: the fade-out ran over SaveScreen_LoadSave entered past
+             * its first step, which never asked the card for anything and so
+             * either waited forever on a black screen or dropped back to this
+             * list behind the fade. A confirm that already acted wins. */
+            if ((g_Controller0->clickedBtnFlags & g_GameWorkPtr->config.controllerConfig.cancel) &&
+                g_GameWork.gameStateSteps[0] == pcStepsAtEntry && g_GameWork.gameStateSteps[1] == gameStateSteps)
+#else
             if (g_Controller0->clickedBtnFlags & g_GameWorkPtr->config.controllerConfig.cancel)
+#endif
             {
                 ScreenFade_Start(false, false, false);
                 g_GameWork.gameStateSteps[1] = 2;
