@@ -519,6 +519,35 @@ paint those texels correctly. 30 of the 995 composable sheets are over the line 
 are `BG/THRB502H` 88%, `BG/RSRG1F` 81%, `ITEM/DRILL` 80%, `BG/HU1F051` 70%); `compose-all`
 lists every one of them at the end, and `--exclude-shared 20` skips writing them at all.
 
+#### PBR maps: normal, occlusion, roughness, metal
+
+A loose PNG replacement can bring two more images beside it, named after the image it
+belongs to with `_n` or `_orm` before the extension:
+
+```
+BG/SC1FZ1.TIM.png        colour (the replacement itself)
+BG/SC1FZ1.TIM_n.png      normal map
+BG/SC1FZ1.TIM_orm.png    occlusion / roughness / metal
+
+BG/SC1FZ1.TIM.p02.png    one palette row's colour
+BG/SC1FZ1.TIM.p02_n.png  that row's normal map
+BG/SC1FZ1.TIM.p02_orm.png
+```
+
+- **Normal map (`_n`)**: tangent space, the OpenGL convention (green points up the image),
+  which is what most tools export by default. It gives the surface relief under the
+  flashlight or the match.
+- **ORM map (`_orm`)**: red is ambient occlusion (darkens the surface), green is roughness
+  (0 = mirror-sharp highlight, 1 = none to speak of), blue is metal (0 = plain, 1 = the
+  highlight takes the surface's own colour).
+
+Either can ship without the other, and neither has to match the colour image's size. They
+light the surface with the flashlight and the match only: the game's own lighting is baked
+into its vertex colours and has no direction to bump against. Both maps work with every
+flashlight mode, and they show most with *Modern*.
+
+Not covered yet: `.dds` colour replacements (their maps are ignored) and texture packs.
+
 ### 5.2 Rebuild the disc image — no size ceiling
 
 To exceed the size budget (bigger VABs, relocated files) you rebuild the whole image and

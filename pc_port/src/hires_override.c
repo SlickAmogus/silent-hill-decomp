@@ -130,6 +130,7 @@ static unsigned   g_hiresEntriesGen = 1;
 static int        g_initialized = 0;
 
 static int upload_rgba(GLuint* tex, const unsigned char* rgba, int w, int h, int nearest);
+static void hires_delete_tex(GLuint* tex);
 static void bgr555_to_rgba(unsigned short cx, unsigned char* out);
 
 /* Force GL_NEAREST (point) sampling on the next upload(s), set by the font TIM
@@ -407,7 +408,7 @@ static int pool_array_ready(void)
     if (tex == 0 || glGetError() != GL_NO_ERROR)
     {
         if (tex != 0)
-            glDeleteTextures(1, &tex);
+            hires_delete_tex(&tex);
         SH_DBG("[POOLARRAY] off: the %d-layer array could not be created", s_poolLayerCount);
         s_poolArrayFailed = 1;
         return 0;
@@ -609,7 +610,7 @@ int HiresOverride_EvictColdestPackRow(unsigned minAgeTicks,
     if (bestSlot >= 0)
     {
         PoolSlotEntry* s = &g_poolSlots[bestSlot];
-        glDeleteTextures(1, &s->glTexture[bestRow]);
+        hires_delete_tex(&s->glTexture[bestRow]);
         s->glTexture[bestRow] = 0;
         pool_layer_drop(s, bestRow);
         s->rowHash[bestRow]   = 0;
@@ -661,7 +662,7 @@ int HiresOverride_EvictColdestPackRow(unsigned minAgeTicks,
 
         {
             HiresEntry* e = &g_entries[bestEntry];
-            glDeleteTextures(1, &e->glTexture);
+            hires_delete_tex(&e->glTexture);
             pack_credit(&e->packBytes);
             g_entries[bestEntry] = g_entries[--g_numEntries];
             g_hiresEntriesGen++;
@@ -1235,7 +1236,7 @@ int HiresOverride_PoolSlotRegister(int slotId,
             {
                 if (ds->glTexture[r2] != 0)
                 {
-                    glDeleteTextures(1, &ds->glTexture[r2]);
+                    hires_delete_tex(&ds->glTexture[r2]);
                     ds->glTexture[r2] = 0;
                 }
                 pool_layer_drop(ds, r2);
@@ -1371,7 +1372,7 @@ int HiresOverride_PoolSlotRegister(int slotId,
     {
         if (s->glTexture[r] != 0)
         {
-            glDeleteTextures(1, &s->glTexture[r]);
+            hires_delete_tex(&s->glTexture[r]);
             s->glTexture[r] = 0;
         }
         pool_layer_drop(s, r);
@@ -1396,7 +1397,7 @@ int HiresOverride_PoolSlotRegister(int slotId,
  * Upscaled replacements (non-nearest) get mipmaps so they don't shimmer at
  * distance the way a raw LINEAR-sampled 4x texture does; native-res decodes
  * stay NEAREST with no mips (PSX-exact). Returns 0 on success. */
-static int upload_rgba(GLuint* tex, const unsigned char* rgba, int w, int h, int nearest)
+static int upload_rgba_raw(GLuint* tex, const unsigned char* rgba, int w, int h, int nearest)
 {
     if (s_forceNearestUpload) nearest = 1; /* font atlas: point-sample, kill gutterless-cell bleed */
     if (rgba == NULL || w <= 0 || h <= 0) return -1;
@@ -1590,7 +1591,7 @@ static int upload_rgba(GLuint* tex, const unsigned char* rgba, int w, int h, int
             if (!recovered)
             {
                 glBindTexture(GL_TEXTURE_2D, 0);
-                glDeleteTextures(1, tex);
+                hires_delete_tex(tex);
                 *tex = 0;
                 return -1;
             }
@@ -1646,7 +1647,7 @@ void HiresOverride_DeleteTexture(unsigned int texture)
     GLuint t = (GLuint)texture;
 
     if (t != 0)
-        glDeleteTextures(1, &t);
+        hires_delete_tex(&t);
 }
 
 unsigned int HiresOverride_CreateTextureRGBA(const unsigned char* rgba, int w, int h)
@@ -1886,7 +1887,7 @@ int HiresOverride_DropVramRect(int vramX, int vramY, int vramW, int vramH,
         return -1;
     if (e->glTexture != 0)
     {
-        glDeleteTextures(1, &e->glTexture);
+        hires_delete_tex(&e->glTexture);
     }
     pack_credit(&e->packBytes);
     *e = g_entries[--g_numEntries];
@@ -2259,7 +2260,7 @@ void HiresOverride_PoolSlotsReset(void)
         {
             if (g_poolSlots[i].glTexture[r] != 0)
             {
-                glDeleteTextures(1, &g_poolSlots[i].glTexture[r]);
+                hires_delete_tex(&g_poolSlots[i].glTexture[r]);
                 g_poolSlots[i].glTexture[r] = 0;
                 if (r == 0) live++;
             }
@@ -2294,7 +2295,7 @@ void HiresOverride_CharaPoolSlotReset(int slotId)
         {
             if (g_poolSlots[a].glTexture[r] != 0)
             {
-                glDeleteTextures(1, &g_poolSlots[a].glTexture[r]);
+                hires_delete_tex(&g_poolSlots[a].glTexture[r]);
                 g_poolSlots[a].glTexture[r] = 0;
             }
             pool_layer_drop(&g_poolSlots[a], r);
@@ -2339,7 +2340,7 @@ void HiresOverride_InvalidateVramRect(int x, int y, int w, int h)
             }
             if (e->glTexture != 0)
             {
-                glDeleteTextures(1, &e->glTexture);
+                hires_delete_tex(&e->glTexture);
             }
             pack_credit(&e->packBytes);
             g_entries[i] = g_entries[--g_numEntries];
@@ -2541,4 +2542,194 @@ void HiresOverride_LogStats(void)
                e->originalBitDepth, e->clutX, e->clutY,
                e->hiresW, e->hiresH, (unsigned)e->glTexture);
     }
+}
+
+/* ---- PBR companions of loose replacements ---------------------------------
+ * A loose replacement "X.png" may ship "X_n.png" (tangent-space normal map,
+ * OpenGL convention: green up) and "X_orm.png" (R occlusion, G roughness,
+ * B metal). They are read while the colour image registers (between
+ * HiresOverride_PbrBegin and HiresOverride_PbrEnd) and follow every GL texture
+ * that registration uploads; the renderer asks for them by that texture.
+ * With no companion anywhere the table stays empty and the lookup returns at
+ * once, so nothing changes for anyone without them. */
+#define PBR_TABLE 1024
+typedef struct { GLuint color, nrm, orm; } PbrLink;
+static PbrLink s_pbr[PBR_TABLE];
+static int     s_pbrCount = 0;
+
+static struct
+{
+    int            active;
+    unsigned char* rgba[2];
+    int            w[2], h[2];
+    GLuint         tex[2];
+} s_pbrPending;
+
+extern FILE* Pc_LooseFOpen(const char* path, const char* mode);
+
+static unsigned char* pbr_read(const char* path, int* w, int* h)
+{
+    FILE*          f = Pc_LooseFOpen(path, "rb");
+    long           sz;
+    unsigned char* buf;
+    unsigned char* rgba = NULL;
+    int            comp = 0;
+
+    if (f == NULL)
+        return NULL;
+    fseek(f, 0, SEEK_END);
+    sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    buf = (sz > 0 && sz < 64 * 1024 * 1024) ? (unsigned char*)malloc((size_t)sz) : NULL;
+    if (buf != NULL && fread(buf, 1, (size_t)sz, f) == (size_t)sz)
+        rgba = stbi_load_from_memory(buf, (int)sz, w, h, &comp, 4);
+    free(buf);
+    fclose(f);
+    if (rgba == NULL)
+        SH_DBG("[PBR] %s: unreadable", path);
+    return rgba;
+}
+
+static int pbr_slot(GLuint color)
+{
+    int i = (int)((color * 2654435761u) % PBR_TABLE), n;
+    for (n = 0; n < PBR_TABLE; n++, i = (i + 1) % PBR_TABLE)
+        if (s_pbr[i].color == color || s_pbr[i].color == 0)
+            return i;
+    return -1;
+}
+
+static int pbr_shared(GLuint t)
+{
+    int i;
+    for (i = 0; i < PBR_TABLE; i++)
+        if (s_pbr[i].color != 0 && (s_pbr[i].nrm == t || s_pbr[i].orm == t))
+            return 1;
+    return 0;
+}
+
+/* Removes color's link, re-seating the probe run after it, and frees a map
+ * nothing else uses (one image's maps are shared by all its palette rows). */
+static void pbr_drop(GLuint color)
+{
+    int    i, j;
+    GLuint t[2];
+
+    if (s_pbrCount == 0 || color == 0)
+        return;
+    i = pbr_slot(color);
+    if (i < 0 || s_pbr[i].color != color)
+        return;
+    t[0] = s_pbr[i].nrm;
+    t[1] = s_pbr[i].orm;
+    s_pbr[i].color = 0;
+    s_pbrCount--;
+    for (j = (i + 1) % PBR_TABLE; s_pbr[j].color != 0; j = (j + 1) % PBR_TABLE)
+    {
+        PbrLink e = s_pbr[j];
+        int     k;
+        s_pbr[j].color = 0;
+        k = pbr_slot(e.color);
+        s_pbr[k] = e;
+    }
+    for (j = 0; j < 2; j++)
+        if (t[j] != 0 && !(s_pbrPending.active && (t[j] == s_pbrPending.tex[0] || t[j] == s_pbrPending.tex[1])) &&
+            !pbr_shared(t[j]))
+            glDeleteTextures(1, &t[j]);
+}
+
+static void hires_delete_tex(GLuint* tex)
+{
+    pbr_drop(*tex);
+    glDeleteTextures(1, tex);
+}
+
+static void pbr_attach(GLuint color)
+{
+    int i, k;
+
+    for (k = 0; k < 2; k++)
+        if (s_pbrPending.rgba[k] != NULL && s_pbrPending.tex[k] == 0 &&
+            upload_rgba_raw(&s_pbrPending.tex[k], s_pbrPending.rgba[k], s_pbrPending.w[k], s_pbrPending.h[k], 0) != 0)
+            s_pbrPending.tex[k] = 0;
+    if (s_pbrPending.tex[0] == 0 && s_pbrPending.tex[1] == 0)
+        return;
+    if (s_pbrCount >= PBR_TABLE - 1)
+    {
+        SH_DBG("[PBR] table full, %u keeps no maps", (unsigned)color);
+        return;
+    }
+    i = pbr_slot(color);
+    if (s_pbr[i].color == 0)
+        s_pbrCount++;
+    s_pbr[i].color = color;
+    s_pbr[i].nrm   = s_pbrPending.tex[0];
+    s_pbr[i].orm   = s_pbrPending.tex[1];
+}
+
+static int upload_rgba(GLuint* tex, const unsigned char* rgba, int w, int h, int nearest)
+{
+    int rc = upload_rgba_raw(tex, rgba, w, h, nearest);
+    if (rc == 0)
+    {
+        /* New content under a name that had maps: they belonged to the old. */
+        pbr_drop(*tex);
+        if (s_pbrPending.active)
+            pbr_attach(*tex);
+    }
+    return rc;
+}
+
+void HiresOverride_PbrBegin(const char* colorPath)
+{
+    static const char* suffix[2] = { "_n.png", "_orm.png" };
+    char               stem[256], path[280];
+    const char*        dot;
+    const char*        slash;
+    int                k;
+
+    HiresOverride_PbrEnd();
+    if (colorPath == NULL)
+        return;
+    snprintf(stem, sizeof(stem), "%s", colorPath);
+    dot   = strrchr(stem, '.');
+    slash = strrchr(stem, '/');
+    if (dot != NULL && (slash == NULL || dot > slash))
+        stem[dot - stem] = '\0';
+    for (k = 0; k < 2; k++)
+    {
+        snprintf(path, sizeof(path), "%s%s", stem, suffix[k]);
+        s_pbrPending.rgba[k] = pbr_read(path, &s_pbrPending.w[k], &s_pbrPending.h[k]);
+        if (s_pbrPending.rgba[k] != NULL)
+            SH_DBG("[PBR] %s (%dx%d)", path, s_pbrPending.w[k], s_pbrPending.h[k]);
+    }
+    s_pbrPending.active = (s_pbrPending.rgba[0] != NULL || s_pbrPending.rgba[1] != NULL);
+}
+
+void HiresOverride_PbrEnd(void)
+{
+    int k;
+    for (k = 0; k < 2; k++)
+    {
+        free(s_pbrPending.rgba[k]);
+        s_pbrPending.rgba[k] = NULL;
+        /* Uploaded but attached to nothing (the colour image failed). */
+        if (s_pbrPending.tex[k] != 0 && !pbr_shared(s_pbrPending.tex[k]))
+            glDeleteTextures(1, &s_pbrPending.tex[k]);
+        s_pbrPending.tex[k] = 0;
+    }
+    s_pbrPending.active = 0;
+}
+
+int HiresOverride_PbrLookup(unsigned int color, unsigned int* nrm, unsigned int* orm)
+{
+    int i;
+    if (s_pbrCount == 0 || color == 0)
+        return 0;
+    i = pbr_slot(color);
+    if (i < 0 || s_pbr[i].color != color)
+        return 0;
+    *nrm = s_pbr[i].nrm;
+    *orm = s_pbr[i].orm;
+    return 1;
 }

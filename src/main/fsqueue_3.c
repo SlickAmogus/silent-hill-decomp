@@ -1410,8 +1410,10 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
                     if (lbuf != NULL)
                     {
                         SH_DBG("[POOLTEX] slot %d: loose replacement %s", slotId, whole);
+                        HiresOverride_PbrBegin(whole);
                         registered = HiresOverride_PoolSlotRegister(
                             slotId, lbuf, (unsigned int)lsz, nativeW, nativeH) == 0;
+                        HiresOverride_PbrEnd();
                         free(lbuf);
                     }
                     if (!registered)
@@ -1473,11 +1475,14 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
                             unsigned char* pbuf = PcFile_Slurp(pr, &psz);
                             if (pbuf != NULL)
                             {
-                                int ok = ddsRow
+                                int ok;
+                                HiresOverride_PbrBegin(pr);
+                                ok = ddsRow
                                     ? (HiresOverride_PoolSlotRegisterDdsKeyed(
                                            slotId, r, pbuf, (size_t)psz, nativeW, nativeH, 0) == 0)
                                     : (HiresOverride_PoolSlotLoosePngRow(
                                            slotId, r, pbuf, (unsigned int)psz, nativeW, nativeH) == 0);
+                                HiresOverride_PbrEnd();
                                 if (ok) looseRowsApplied++;
                                 free(pbuf);
                             }
@@ -1607,6 +1612,7 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
                             int  clutY = haveClut ? ((int)clutRect.y + r) : -1;
                             int  clutX = haveClut ? (int)clutRect.x : -1;
                             snprintf(label, sizeof(label), "loose row %d", r);
+                            HiresOverride_PbrBegin(pr);
                             if ((ddsRow
                                      ? HiresOverride_RegisterDdsKeyed(
                                            label, buf, (size_t)sz,
@@ -1619,6 +1625,7 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
                                            (int)pixelRect.w, (int)pixelRect.h,
                                            clutX, clutY, discBitDepth)) == 0)
                                 applied++;
+                            HiresOverride_PbrEnd();
                             free(buf);
                         }
                     }
@@ -1739,11 +1746,13 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
 
                         if (!relaid && !declined)
                         {
+                            HiresOverride_PbrBegin(whole);
                             looseHires = HiresOverride_RegisterLoosePngAllRows(
                                 whole, buf, (unsigned int)sz,
                                 (int)pixelRect.x, (int)pixelRect.y,
                                 (int)pixelRect.w, (int)pixelRect.h,
                                 cx, cy, rows, discBitDepth) == 0;
+                            HiresOverride_PbrEnd();
                         }
                         free(buf);
                     }

@@ -333,4 +333,12 @@ void HiresOverride_ClampBudgetToVram(void);
 }
 #endif
 
+/* PBR companions of a loose replacement ("X_n.png" normal map, "X_orm.png"
+ * occlusion/roughness/metal): read for colorPath between Begin and End, they
+ * follow every texture that registration uploads. Lookup: by the colour
+ * texture a prim draws with; 0 when it has none. */
+void HiresOverride_PbrBegin(const char* colorPath);
+void HiresOverride_PbrEnd(void);
+int  HiresOverride_PbrLookup(unsigned int color, unsigned int* nrm, unsigned int* orm);
+
 #endif /* HIRES_OVERRIDE_H */
