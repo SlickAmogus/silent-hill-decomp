@@ -546,6 +546,13 @@ light the surface with the flashlight and the match only: the game's own lightin
 into its vertex colours and has no direction to bump against. Both maps work with every
 flashlight mode, and they show most with *Modern*.
 
+With ray-traced reflections on (`rt_reflections`), a surface with an ORM map also mirrors
+its surroundings by it, with no entry in `rt_materials.txt`: sharper the lower its roughness
+(nothing above 0.8), faint head-on and strong at a glancing angle where it is not metal,
+strong and tinted by its own colour where it is. Its normal map bends what it mirrors. A
+surface listed in `rt_materials.txt` keeps its listed strength, held back where the map
+says rough.
+
 Not covered yet: `.dds` colour replacements (their maps are ignored) and texture packs.
 
 ### 5.2 Rebuild the disc image — no size ceiling
