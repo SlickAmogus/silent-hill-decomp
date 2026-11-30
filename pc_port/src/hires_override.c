@@ -364,6 +364,7 @@ static PoolSlotEntry g_poolSlots[HIRES_POOL_SLOT_MAX];
 extern int          g_PsxPoolArray;
 extern unsigned int g_PsxPoolArrayTex;
 extern int          g_PsxPoolLayerOut;
+extern int          Pc_WholeMapEnabled(void);
 
 #define POOL_LAYER_DIM 256
 static int            s_poolLayerCount  = 0;
@@ -2364,7 +2365,11 @@ unsigned int HiresOverride_LookupByTpageClut(int tpage, int clut,
                      * the row actually served (useRow), which is the one whose
                      * texture eviction would delete. */
                     s->rowTick[useRow] = g_hiresTick;
-                    g_PsxPoolLayerOut = (s->layer[useRow] != 0) ? (int)s->layer[useRow] - 1 : -1;
+                    /* Not with full town rendering: with rows in the array,
+                     * distant signs and props drew dark and unfogged at the
+                     * edge of the fog. There a row draws from its own texture,
+                     * as it did before the array. */
+                    g_PsxPoolLayerOut = (s->layer[useRow] != 0 && !Pc_WholeMapEnabled()) ? (int)s->layer[useRow] - 1 : -1;
                     if (outNativePixelW) *outNativePixelW = s->nativeW;
                     if (outNativePixelH) *outNativePixelH = s->nativeH;
                     if (outOffsetX)      *outOffsetX      = 0;
