@@ -1491,7 +1491,8 @@ static void FfmpegReportInstalled(void)
            "[FMV] DLLs next to the game exe yourself (LGPL shared builds: github.com/BtbN/FFmpeg-Builds).\n");
 #else
     printf("[FMV]   Debian/Ubuntu: sudo apt install ffmpeg\n");
-    printf("[FMV]   Fedora:        sudo dnf install ffmpeg-free\n");
+    /* ffmpeg-free has no HEVC decoder, so it quietly fails the most common movie mods. */
+    printf("[FMV]   Fedora:        sudo dnf install ffmpeg  (RPM Fusion; ffmpeg-free lacks H.265)\n");
     printf("[FMV]   Arch:          sudo pacman -S ffmpeg\n");
     printf("[FMV]   macOS:         brew install ffmpeg\n");
 #endif
