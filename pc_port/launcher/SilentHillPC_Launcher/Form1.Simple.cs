@@ -266,7 +266,7 @@ public partial class Form1
         }
         if (e.Button != MouseButtons.Left) return;
         int hit = SimpleHit(SimpleUnscale(e.Location));
-        if (hit >= 1 && hit <= SimpleCustom) { _sPresetIdx = hit - 1; SimpleApplyPreset(_sPresetIdx); SimpleApplyWindow(); _sCustomRes = false; }
+        if (hit >= 1 && hit <= SimpleCustom) { _sPresetIdx = hit - 1; SimpleApplyPreset(_sPresetIdx); SimpleApplyWindow(); _sCustomRes = SimpleResolutionIsCustom(_sPresetIdx); }
         else if (hit == 10)
         {
             _sDither = !_sDither;
@@ -278,9 +278,9 @@ public partial class Form1
         {
             _sWindowed = !_sWindowed;
             SimpleApplyWindow();
-            // The window choice sets the size again; only Original's own
-            // (native) resolution is not a size and stays as it is.
-            _sCustomRes = _sPresetIdx == 0 && config.Get("native_resolution", "0").Trim() != "1";
+            // The window choice sets the size again: the preset's, or the one
+            // the player chose for a window before.
+            _sCustomRes = SimpleResolutionIsCustom(_sPresetIdx);
         }
         else if (hit == 13) { _sCrt = !_sCrt; config.Set("post_process", _sCrt ? "1" : "0"); } // 1 = CRT
         else if (hit == 21) { SimpleSet(false, true); return; }
@@ -490,16 +490,35 @@ public partial class Form1
         config.Set("flashlight_shadows", (fm == "1" || fm == "3") ? "1" : "0");
     }
 
-    /// <summary>Borderless at the desktop's size, or a window: 640x480 for
-    /// Original, 1280x720 otherwise. Only on a click, so a size picked in the
+    /// <summary>Borderless at the desktop's size, or a window: the size the
+    /// player last chose for one, else 640x480 for Original and 1280x720 otherwise. Only on a click, so a size picked in the
     /// game or the advanced view stands until the player asks for another.</summary>
     private void SimpleApplyWindow()
     {
         var scr = Screen.PrimaryScreen.Bounds;
         bool original = _sPresetIdx == 0;
+        SimpleRememberWindowSize();
+        int w = original ? 640 : 1280, h = original ? 480 : 720;
+        // A window size the player chose (in the game or the advanced view)
+        // is theirs: a preset or the Windowed box brings it back, not 720p.
+        int mw = ParseIntOr(config.Get("windowed_width", "0"), 0), mh = ParseIntOr(config.Get("windowed_height", "0"), 0);
+        if (mw >= 320 && mh >= 240) { w = mw; h = mh; }
         config.Set("fullscreen", _sWindowed ? "0" : "2");
-        config.Set("width",  (_sWindowed ? (original ? 640 : 1280) : scr.Width).ToString());
-        config.Set("height", (_sWindowed ? (original ? 480 : 720)  : scr.Height).ToString());
+        config.Set("width",  (_sWindowed ? w : scr.Width).ToString());
+        config.Set("height", (_sWindowed ? h : scr.Height).ToString());
+    }
+
+    /// <summary>Keeps the size of the window the config describes now, when it
+    /// is one the player chose: neither of the sizes the presets set. Set back
+    /// to a preset's own size, it is forgotten and the presets decide again.</summary>
+    private void SimpleRememberWindowSize()
+    {
+        if (config.Get("fullscreen", "0").Trim() != "0") return;
+        int w = ParseIntOr(config.Get("width", "0"), 0), h = ParseIntOr(config.Get("height", "0"), 0);
+        if (w < 320 || h < 240) return;
+        bool preset = (w == 1280 && h == 720) || (w == 640 && h == 480);
+        config.Set("windowed_width",  preset ? "0" : w.ToString());
+        config.Set("windowed_height", preset ? "0" : h.ToString());
     }
 
     /// <summary>True when the render size is not the one the preset sets: the
