@@ -293,6 +293,10 @@ static const s_PcOpt PCOPT_C[] = {
      * the real ceiling, not the 12 the Graphics comment above assumes, and this
      * page is the shortest. Adding it to Graphics pushed that page off-screen. */
     { "Bullet_Decals",     &g_PcConfig.bulletDecals,      "bullet_decals",          VAL_ONOFF, 2, LBL_ONOFF, NULL, 1, PCK_INT },
+    /* The text font drawn from gamedata/font (font_region.c); off shows the
+     * disc's own letters. Here for the room too: this page had the last free
+     * row of the advanced set. */
+    { "HD_Font",           &g_PcConfig.hdFont,            "hd_font",                VAL_ONOFF, 2, LBL_ONOFF, NULL, 1, PCK_INT },
     { "Prev_Page",         NULL,                          NULL,                     NULL,      0, NULL,      NULL, 0, PCK_PREV },
     { "Next_Page",         NULL,                          NULL,                     NULL,      0, NULL,      NULL, 0, PCK_NEXT },
     { "Back",              NULL,                          NULL,                     NULL,      0, NULL,      NULL, 0, PCK_BACK },
@@ -629,7 +633,19 @@ static void PcOpt_SliderDragCommit(const s_PcOpt* e)
     SH_DBG_ECHO("%s: %.2f", e->name, *e->ffield);
 }
 
+static void PcOpt_AdjustRow(const s_PcOpt* e, int dir);
+
 static void PcOpt_Adjust(const s_PcOpt* e, int dir)
+{
+    extern void Font_DefaultFaceRefresh(int force);
+
+    PcOpt_AdjustRow(e, dir);
+    /* The built-in font follows the HD Font row, the preset and the render
+     * size; this is a no-op unless one of them just turned it on or off. */
+    Font_DefaultFaceRefresh(0);
+}
+
+static void PcOpt_AdjustRow(const s_PcOpt* e, int dir)
 {
     char buf[24];
     char vbuf[24];

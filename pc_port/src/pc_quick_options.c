@@ -147,6 +147,7 @@ static const QoRowDef s_pageGfx1b[] = {
     { ROW_OPT,   "fog_strength",         0, NULL },
     { ROW_EXTRA, NULL, QO_X_WORLDVIS,       "World Visibility" },  /* fog below 1.0 only: qo_gfx1b_page */
     { ROW_OPT,   "bullet_decals",        0, NULL },
+    { ROW_OPT,   "hd_font",              0, NULL },
     { ROW_EXTRA, NULL, QO_X_FACEANIM,       "Character Face Animation (WIP)" },
     QO_NAV_ROW,
     QO_CLOSE_ROW,
@@ -1571,6 +1572,12 @@ void Pc_QuickOptions_Close(void)
     Pc_BindPanel_Close();
     Pc_CharaSelect_Close();
     Pc_ConfirmDialog_Cancel();
+    {
+        /* A preset or Config Mode change made here can turn the built-in
+         * font on or off. */
+        extern void Font_DefaultFaceRefresh(int force);
+        Font_DefaultFaceRefresh(0);
+    }
     s_phase      = QO_CLOSING;
     s_phaseStart = SDL_GetTicks();
 }

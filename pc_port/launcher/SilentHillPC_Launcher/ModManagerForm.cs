@@ -27,16 +27,6 @@ namespace SilentHillPC_Launcher
         /// user's intent even before it is saved; null falls back to the config.</summary>
         private readonly string _gameLang;
 
-        /// <summary>Whether the last scan saw the US HD font enabled, so the
-        /// question is asked when it APPEARS, not on every rescan after a No.</summary>
-        private bool _usFontSeen;
-
-        /// <summary>ivanproff's US HD font ships as hash-keyed texupload strips; this
-        /// prefix is the content hash of the US FONT16 atlas and its palette, so any
-        /// file carrying it is that pack, whatever the archive is called.</summary>
-        private const string UsHdFontPrefix = "texupload-P4-26DFE7809B76278B-8B43D0AB5707EDC7-";
-        private const string EuHdFontUrl    = "https://drive.google.com/drive/folders/1mmCRmH3mzuHbUKveDbwHcznsVAybRJcY";
-
         private ListView  _list;
 
         // Essential QoL Mods: the downloadable catalog listed at the top of the list.
@@ -117,7 +107,6 @@ namespace SilentHillPC_Launcher
         {
             Shown -= OnShownInitialLoad;
             ExtractThenScan();
-            WarnIfUsHdFontMismatched();
             LoadCatalogAsync();
         }
 
@@ -843,47 +832,6 @@ namespace SilentHillPC_Launcher
         }
 
         /// <summary>Persist the current UI state, then extract/re-index the library from disk.</summary>
-        /// <summary>The US HD font only fits US English on a USA disc: it carries the
-        /// 84 US cells and no accents, so under anything else the game falls back
-        /// to the original font for the letters it lacks. Offer the EU pack, which
-        /// has them all, once each time the US pack shows up enabled.
-        /// `launcher_warn_us_hd_font = 0` suppresses it permanently.</summary>
-        private void WarnIfUsHdFontMismatched()
-        {
-            bool installed = _mgr.EnabledTextureModHasFile(
-                n => n.StartsWith(UsHdFontPrefix, StringComparison.OrdinalIgnoreCase));
-            bool appeared = installed && !_usFontSeen;
-            _usFontSeen = installed;
-            if (!appeared) return;
-            if (_config.Get("launcher_warn_us_hd_font", "1").Trim() == "0") return;
-
-            string lang = (_gameLang ?? _config.Get("language", "auto")).Trim().ToLowerInvariant();
-            bool usEnglish = lang == "" || lang == "auto" || lang == "en" || lang == "en_us";
-
-            // The one combination it is made for. A disc the launcher cannot
-            // identify gets the benefit of the doubt rather than a nag.
-            string region = usEnglish ? SelectedDiscRegion() : null;
-            if (usEnglish && (region == "USA" || region == null)) return;
-
-            using (var dlg = new UsHdFontDialog())
-            {
-                dlg.ShowDialog(this);
-                switch (dlg.Result)
-                {
-                    case UsHdFontDialog.Choice.OpenPage:
-                        try { Process.Start(EuHdFontUrl); } catch { }
-                        break;
-                    case UsHdFontDialog.Choice.NeverAsk:
-                        _config.EnsureLauncherSection();
-                        _config.Set("launcher_warn_us_hd_font", "0");
-                        _config.Save();
-                        break;
-                    default:
-                        break; /* not now: asked again next time it appears */
-                }
-            }
-        }
-
         /// <summary>"USA" / "PAL" / "JAP" for the disc the game will mount, or null
         /// when that cannot be told: the configured image, else the only supported
         /// one in gamedata.</summary>
@@ -908,7 +856,6 @@ namespace SilentHillPC_Launcher
             CommitOrderAndState();
             _mgr.SaveState();
             ExtractThenScan();
-            WarnIfUsHdFontMismatched();
         }
 
         private void EditSelected()
@@ -2119,7 +2066,6 @@ namespace SilentHillPC_Launcher
             }
             _mgr.SaveState();
             Populate();
-            WarnIfUsHdFontMismatched();
             return finished;
         }
 

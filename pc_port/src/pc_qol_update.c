@@ -1586,7 +1586,7 @@ static int qu_start(int kind)
 /* The title screen                                                    */
 /* ------------------------------------------------------------------ */
 
-enum { QS_WAIT = 0, QS_CHECKING, QS_PROMPT, QS_APPLYING, QS_NOTICE, QS_OFF };
+enum { QS_WAIT = 0, QS_CHECKING, QS_PROMPT, QS_APPLYING, QS_NOTICE, QS_OFF, QS_HDFONT, QS_HDFONT_NOTICE };
 static int    s_state;
 static int    s_titleFrames;
 static Uint32 s_lastProgressMs;
@@ -1725,7 +1725,84 @@ static void qu_open_result(void)
 
 int Pc_QolUpdate_IsOpen(void)
 {
-    return s_state == QS_PROMPT || s_state == QS_APPLYING || s_state == QS_NOTICE;
+    return s_state == QS_PROMPT || s_state == QS_APPLYING || s_state == QS_NOTICE ||
+           s_state == QS_HDFONT || s_state == QS_HDFONT_NOTICE;
+}
+
+/* The HD font mods, now that the game draws an HD font of its own
+ * (font_region.c). A mod's font still wins over the built-in one, so a player
+ * who has either is asked once whether to take it out. The EU one is a loose
+ * image the font code re-reads on the spot; the US one is a texture pack,
+ * which is indexed at start-up, so removing it needs the game started again. */
+#define QU_HDFONT_TITLE "HD Font"
+#define QU_HDFONT_EU    "hd-font-eu", "HD-Font-EU.zip"
+#define QU_HDFONT_US    "hd-font-us", "HD-Font-US.zip"
+#if defined(_WIN32)
+#define QU_HDFONT_RESTART "The game will be restarted. "
+#else
+#define QU_HDFONT_RESTART "Restart the game afterwards to finish. "
+#endif
+
+static int s_hdFontChecked, s_hdFontEu, s_hdFontUs;
+
+static int qu_hdfont_offer(void)
+{
+    extern int Font_DefaultFaceEligible(void);
+    char       msg[512];
+
+    if (s_hdFontChecked)
+        return 0;
+    s_hdFontChecked = 1;
+    /* Not on settings the built-in font stays off under: there the mod is
+     * the only HD font, and the question waits for settings it applies to. */
+    if (g_PcConfig.hdFontModAsked || !Font_DefaultFaceEligible())
+        return 0;
+    s_hdFontEu = Pc_QolLib_IsInstalled(QU_HDFONT_EU);
+    s_hdFontUs = Pc_QolLib_IsInstalled(QU_HDFONT_US);
+    if (!s_hdFontEu && !s_hdFontUs)
+        return 0;
+
+    snprintf(msg, sizeof(msg),
+             "The game has been updated to include a built in HD font, so the mod version is no longer "
+             "needed. Would you like to disable the mod version and switch to the built in one now? %s"
+             "You can switch to it at any time by simply uninstalling your HD font mod.",
+             s_hdFontUs ? QU_HDFONT_RESTART : "");
+    Pc_ConfirmDialog_Open(QU_HDFONT_TITLE, msg);
+    return 1;
+}
+
+/* Returns 1 when a notice was opened for the player to read. */
+static int qu_hdfont_switch(void)
+{
+    extern void Font_DefaultFaceRefresh(int force);
+    extern int  PsyX_Backend_RequestRelaunch(void);
+    int         ok = 1;
+
+    if (s_hdFontEu && !Pc_QolLib_Remove(QU_HDFONT_EU))
+        ok = 0;
+    if (s_hdFontUs && !Pc_QolLib_Remove(QU_HDFONT_US))
+        ok = 0;
+    if (!ok)
+    {
+        SH_WARN("[QOLUPD] the HD font mod could not be removed");
+        Pc_ConfirmDialog_OpenOk(QU_HDFONT_TITLE,
+                                "The HD font mod could not be removed. You can uninstall it from the Mod "
+                                "Manager or from Set Up QoL Mods.");
+        return 1;
+    }
+
+    g_PcConfig.hdFont = 1;
+    PcConfig_SaveKeyValue("hd_font", "1");
+    SH_LOG("[QOLUPD] HD font mod removed; the built-in font takes over%s", s_hdFontUs ? " after a restart" : "");
+    if (!s_hdFontUs)
+    {
+        Font_DefaultFaceRefresh(1);
+        return 0;
+    }
+    if (PsyX_Backend_RequestRelaunch())
+        return 0;
+    Pc_ConfirmDialog_OpenOk(QU_HDFONT_TITLE, "Restart the game to switch to the built in HD font.");
+    return 1;
 }
 
 int Pc_QolUpdate_TitleFrame(int left, int right, int confirm, int cancel)
@@ -1740,6 +1817,11 @@ int Pc_QolUpdate_TitleFrame(int left, int right, int confirm, int cancel)
             /* A second on the title first, so nothing opens over its fade-in. */
             if (++s_titleFrames <= 60 || Pc_ConfirmDialog_IsOpen())
                 return 0;
+            if (qu_hdfont_offer())
+            {
+                s_state = QS_HDFONT;
+                return 1;
+            }
             s_state = QS_OFF;
             if ((v = Pc_ModConfig_Value(QU_ASK_KEY)) != NULL && v[0] == '0')
                 return 0;
@@ -1833,6 +1915,31 @@ int Pc_QolUpdate_TitleFrame(int left, int right, int confirm, int cancel)
         case QS_NOTICE:
             if (Pc_ConfirmDialog_Update(left, right, confirm, cancel) != PC_CONFIRM_NONE)
                 s_state = QS_OFF;
+            return 1;
+
+        /* Either answer settles it for good; QS_WAIT then goes on to the
+         * update check this question stood in front of. */
+        case QS_HDFONT:
+            switch (Pc_ConfirmDialog_Update(left, right, confirm, cancel))
+            {
+                case PC_CONFIRM_YES:
+                    g_PcConfig.hdFontModAsked = 1;
+                    PcConfig_SaveKeyValue("hd_font_mod_asked", "1");
+                    s_state = qu_hdfont_switch() ? QS_HDFONT_NOTICE : QS_WAIT;
+                    break;
+                case PC_CONFIRM_NO:
+                    g_PcConfig.hdFontModAsked = 1;
+                    PcConfig_SaveKeyValue("hd_font_mod_asked", "1");
+                    s_state = QS_WAIT;
+                    break;
+                default:
+                    break;
+            }
+            return 1;
+
+        case QS_HDFONT_NOTICE:
+            if (Pc_ConfirmDialog_Update(left, right, confirm, cancel) != PC_CONFIRM_NONE)
+                s_state = QS_WAIT;
             return 1;
 
         default:

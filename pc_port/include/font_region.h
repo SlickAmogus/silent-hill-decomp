@@ -143,6 +143,14 @@ int  Font_RuTtfLive(void);
  * face is off (the Original preset, no file) or a font pack is installed. */
 unsigned char* Font_DefaultFaceImage(int* outW, int* outH);
 
+/* The built-in font may draw with these settings (the HD Font switch aside). */
+int  Font_DefaultFaceEligible(void);
+
+/* Rebuild the font after hd_font, the preset, the render size or an installed
+ * font pack changed. Without `force` it does nothing unless the built-in
+ * font's on/off state would change. */
+void Font_DefaultFaceRefresh(int force);
+
 /* The 84 base cells of a freshly read FONT16 are the retail Latin ones. */
 int  Font_AtlasIsRetailLatin(const void* pixels, int widthWords, int height);
 

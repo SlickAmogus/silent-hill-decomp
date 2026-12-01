@@ -550,6 +550,12 @@ typedef struct {
      * font pack is installed and the graphics preset is not Original; "none"
      * keeps the disc's own letters. (config key: default_font) */
     char defaultFont[64];
+    /* Advanced settings only: 0 keeps the disc's own letters (config key:
+     * hd_font). The launcher's presets do not read it. */
+    int  hdFont;
+    /* The one-time question to players with an HD font QoL mod installed has
+     * been answered (config key: hd_font_mod_asked). */
+    int  hdFontModAsked;
     /* Report a DIFFERENT disc hash to RetroAchievements than the mounted image
      * actually has, so a disc RA has no set for can load the set of one it
      * does. Empty (default) = report the real hash and change nothing.

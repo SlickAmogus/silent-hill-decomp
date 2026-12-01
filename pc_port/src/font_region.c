@@ -90,6 +90,13 @@ static int s_PolishLayoutActive;
 static int s_PtLayoutActive;
 static int s_RussianLayoutActive;
 static unsigned char s_RuTtfWidths[126];
+/* The Cyrillic advances in force. Text encoded while a TrueType face supplied
+ * the font sends its two extra letters to cells 94 and 108 (s_RuYoCells), and
+ * keeps doing so if the face is switched off before the next language load,
+ * so the disc atlas then has to answer for those cells too. */
+static unsigned char s_RuWidths[126];
+static int           s_RuYoCells;
+static void          FontRuWidthsSync(void);
 
 /* The PAL cell grid on a disc that does not carry it.
  *
@@ -848,7 +855,9 @@ void Font_UseRussianLayout(void)
      * was corrupt on a US disc whether or not a font pack was installed. */
     if (g_FontLayout == &s_FontLayout_EUR)
     {
-        s_FontLayout_EUR_RU.glyphWidths = Font_RuTtfLive() ? s_RuTtfWidths : FONT_RU_WIDTHS;
+        s_RuYoCells                     = Font_RuTtfLive();
+        FontRuWidthsSync();
+        s_FontLayout_EUR_RU.glyphWidths = s_RuWidths;
         g_FontLayout                    = &s_FontLayout_EUR_RU;
         s_RussianLayoutActive           = 1;
     }
@@ -884,6 +893,18 @@ static void FontPatchRussianGlyphs(void* pixels, int widthWords, int height)
                 PixSet(p, stride, dstX + x, dstY + y, (x & 1) ? (b >> 4) : (b & 0x0F));
             }
         }
+    }
+    if (s_RuYoCells)
+    {
+        static const unsigned char s_Yo[2][2] = { { 94, 31 }, { 108, 62 } }; /* to, from: capital and small ie */
+        int i, x, y;
+
+        for (i = 0; i < 2; i++)
+            for (y = 0; y < CELL_H; y++)
+                for (x = 0; x < CELL_W; x++)
+                    PixSet(p, stride, (s_Yo[i][0] % ATLAS_COLS) * CELL_W + x, (s_Yo[i][0] / ATLAS_COLS) * CELL_H + y,
+                           PixGet(p, stride, (s_Yo[i][1] % ATLAS_COLS) * CELL_W + x,
+                                  (s_Yo[i][1] / ATLAS_COLS) * CELL_H + y));
     }
 
     SH_LOG("[FONT] Cyrillic atlas built into FONT16 (%d cells)",
@@ -1969,28 +1990,75 @@ static void FontTtfNativeCell(unsigned char* rgba, int W, int cell, const unsign
     }
 }
 
-/* The face default_font names, for a player whose graphics are not the Original
- * preset. Decided once: the atlas it replaces is built at boot. */
+/* Whether the built-in font may draw, leaving aside the HD Font switch: never
+ * at the PSX's own resolution, where its detail cannot show, and under the
+ * launcher's presets never on Original. */
+int Font_DefaultFaceEligible(void)
+{
+    const char* name = g_PcConfig.defaultFont;
+
+    if (name[0] == '\0' || strcmp(name, "none") == 0 || strpbrk(name, "/\\:") != NULL)
+        return 0;
+    if (g_PcConfig.nativeResolution)
+        return 0;
+    return !g_PcConfig.simpleMode || PcConfig_SimplePresetDetect() != PC_SIMPLE_ORIGINAL;
+}
+
+/* The presets switch it on by themselves; the HD Font row belongs to the
+ * advanced settings. */
+static int FontFaceWanted(void)
+{
+    return Font_DefaultFaceEligible() && (g_PcConfig.simpleMode || g_PcConfig.hdFont != 0);
+}
+
 static const char* FontFacePath(void)
 {
     if (!s_FaceProbed)
     {
-        const char* name = g_PcConfig.defaultFont;
-
         s_FaceProbed = 1;
-        if (name[0] != '\0' && strcmp(name, "none") != 0 && strpbrk(name, "/\\:") == NULL &&
-            PcConfig_SimplePresetDetect() != PC_SIMPLE_ORIGINAL)
-        {
-            snprintf(s_FacePath, sizeof(s_FacePath), "gamedata/font/%s", name);
-            s_FaceOn = 1;
-        }
+        s_FaceOn     = FontFaceWanted();
+        if (s_FaceOn)
+            snprintf(s_FacePath, sizeof(s_FacePath), "gamedata/font/%s", g_PcConfig.defaultFont);
         else
-        {
-            SH_LOG("[FONT] default font off (default_font = %s, graphics preset %d)", name,
-                   PcConfig_SimplePresetDetect());
-        }
+            SH_LOG("[FONT] built-in font off (default_font = %s, hd_font = %d, native resolution %d, simple mode %d)",
+                   g_PcConfig.defaultFont, g_PcConfig.hdFont, g_PcConfig.nativeResolution, g_PcConfig.simpleMode);
     }
     return s_FaceOn ? s_FacePath : NULL;
+}
+
+static void FontRuWidthsSync(void)
+{
+    Font_RuHiresImage(NULL, NULL);
+    memcpy(s_RuWidths, s_RuTtfLive ? s_RuTtfWidths : FONT_RU_WIDTHS, sizeof(s_RuWidths));
+    if (!s_RuTtfLive && s_RuYoCells)
+    {
+        s_RuWidths[RU_CELL_YO_UPPER] = FONT_RU_WIDTHS[31];
+        s_RuWidths[RU_CELL_YO_LOWER] = FONT_RU_WIDTHS[62];
+    }
+}
+
+void Font_DefaultFaceRefresh(int force)
+{
+    if (!force && (!s_FaceProbed || FontFaceWanted() == s_FaceOn))
+        return;
+
+    free(s_LatinFace);
+    free(s_LatinFacePl);
+    free(s_HiresGridHd);
+    free(s_HiresRuHd);
+    s_LatinFace = s_LatinFacePl = s_HiresGridHd = s_HiresRuHd = NULL;
+    s_LatinFaceProbed = s_HiresGridHdProbed = s_HiresRuHdProbed = 0;
+    s_RuTtfLive       = 0;
+    s_FaceProbed      = 0;
+    s_FaceOn          = 0;
+
+    if (s_RussianLayoutActive)
+        FontRuWidthsSync();
+    /* The read's post-load drops the override with the upload and registers
+     * the one now wanted, exactly as after a language switch. */
+    Fs_QueueStartReadTim(FILE_1ST_FONT16_TIM, FS_BUFFER_1, &g_Font16AtlasImg);
+    Font_HiresGridSync();
+    SH_LOG("[FONT] built-in font %s", FontFaceWanted() ? "switched on" : "switched off");
 }
 
 static unsigned char* FontRuBuildFromTtf(int* outW, int* outH)
@@ -2260,6 +2328,9 @@ int Font_AtlasIsRetailLatin(const void* pixels, int widthWords, int height)
 
 int Font_RuTtfLive(void)
 {
+    /* What the text now on screen was encoded for, not what draws it. */
+    if (s_RussianLayoutActive)
+        return s_RuYoCells;
     Font_RuHiresImage(NULL, NULL);
     return s_RuTtfLive;
 }

@@ -617,17 +617,25 @@ swaps the loose-file override in §5.1 is almost always what you want.
 
 ### 5.3 The built-in text font
 
-On every graphics preset except Original, the game's text is drawn from a
-TrueType font shipped with the port instead of the disc's 12x16 pixel letters:
+The game's text is drawn from a TrueType font shipped with the port instead of
+the disc's 12x16 pixel letters:
 
     gamedata/font/Tinos-Regular.ttf
 
+- **When it is on**: with the launcher's presets, on every preset except
+  Original. With the advanced settings, while the **HD Font** row is on (the
+  Options screen's PC pages and the quick menu's second Graphics page;
+  `hd_font` in `config.cfg`). It is never used at the PSX's own resolution.
+  Switching it takes effect at once, with no restart.
 - **Choosing the font**: `default_font = Tinos-Regular.ttf` in `config.cfg` names a
   file in `gamedata/font`. Put another `.ttf` there and name it to try it.
-  `default_font = none` keeps the disc's own letters. It is read once at
+  `default_font = none` keeps the disc's own letters. The name is read at
   start-up.
 - **What wins over it**: a font pack you installed, either
-  `gamedata/load/1ST/FONT16.png` or a texture pack that replaces the font.
+  `gamedata/load/1ST/FONT16.png` or a texture pack that replaces the font,
+  which includes both HD Font mods on the Essential QoL list. A player who has
+  one of those is asked once, by the launcher or else by the game, whether to
+  switch it off.
 - **Look**: the game's own style is applied over the font's outlines: capitals
   twelve rows tall, the same light-to-dark shading from the middle of a letter
   to its top and foot, and the same small shadow. So the font file only
