@@ -39,3 +39,7 @@ HP1F131/5@0,0,63,63 0.45 0.33
 HP1F131/4@0,64,63,127 0.45 0.33
 HP1F011/5@0,0,63,63 0.45 0.33
 HP1F011/4@0,64,63,127 0.45 0.33
+
+# The glazed double door of the hospital's reception (map3_s00): clean glass
+# with nothing to see behind it, so close to a mirror.
+HP1F012/0@16,175,47,223 0.95 0
