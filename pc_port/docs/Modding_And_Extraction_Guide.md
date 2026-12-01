@@ -576,6 +576,10 @@ BG/SC1FZ1.TIM.p02_orm.png
 - **ORM map (`_orm`)**: red is ambient occlusion (darkens the surface), green is roughness
   (0 = mirror-sharp highlight, 1 = none to speak of), blue is metal (0 = plain, 1 = the
   highlight takes the surface's own colour).
+- **Roughness map (`_r`) and metal map (`_m`)**: plain greyscale images, for tools that
+  export each map on its own. `_r` is roughness (white = rough, black = mirror-smooth) and
+  `_m` is metal (white = metal). Either may be used alone. They are read only when there
+  is no `_orm` file, which always wins.
 
 - **Height map (`_h`)**: greyscale, white is the surface and black the deepest point below
   it. It gives the surface real-looking depth (parallax occlusion): grout sinks between

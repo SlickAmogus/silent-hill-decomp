@@ -2941,6 +2941,50 @@ void HiresOverride_PbrBegin(const char* colorPath)
         if (s_pbrPending.rgba[k] != NULL)
             SH_DBG("[PBR] %s (%dx%d)", path, s_pbrPending.w[k], s_pbrPending.h[k]);
     }
+    /* Plain grey maps in place of the packed one: "_r.png" roughness (white =
+     * rough) and "_m.png" metal (white = metal). Occlusion is then none, a
+     * missing roughness is fully rough and a missing metal is none. */
+    if (s_pbrPending.rgba[1] == NULL)
+    {
+        int            rw = 0, rh = 0, mw = 0, mh = 0, x, y;
+        unsigned char* rough;
+        unsigned char* metal;
+
+        snprintf(path, sizeof(path), "%s_r.png", stem);
+        rough = pbr_read(path, &rw, &rh);
+        if (rough != NULL)
+            SH_DBG("[PBR] %s (%dx%d)", path, rw, rh);
+        snprintf(path, sizeof(path), "%s_m.png", stem);
+        metal = pbr_read(path, &mw, &mh);
+        if (metal != NULL)
+            SH_DBG("[PBR] %s (%dx%d)", path, mw, mh);
+        if (rough != NULL || metal != NULL)
+        {
+            const int      ow  = (rough != NULL) ? rw : mw;
+            const int      oh  = (rough != NULL) ? rh : mh;
+            unsigned char* orm = (unsigned char*)malloc((size_t)ow * (size_t)oh * 4);
+
+            for (y = 0; orm != NULL && y < oh; y++)
+            {
+                for (x = 0; x < ow; x++)
+                {
+                    unsigned char* o = &orm[(y * ow + x) * 4];
+
+                    o[0] = 255;
+                    o[1] = (rough != NULL) ? rough[(y * ow + x) * 4] : 255;
+                    o[2] = (metal != NULL) ? metal[(((y * mh) / oh) * mw + (x * mw) / ow) * 4] : 0;
+                    o[3] = 255;
+                }
+            }
+            s_pbrPending.rgba[1] = orm;
+            s_pbrPending.w[1]    = ow;
+            s_pbrPending.h[1]    = oh;
+        }
+        if (rough != NULL)
+            stbi_image_free(rough);
+        if (metal != NULL)
+            stbi_image_free(metal);
+    }
     /* A height map (_h.png, white = raised) rides in the alpha of the normal
      * map, so parallax costs no texture unit of its own: resampled to the
      * normal map's size, or under a flat normal map where there is none. A
