@@ -546,6 +546,10 @@ typedef struct {
      * mapping to achievement.wav / trophy.wav / steam.wav. Written by the
      * launcher's RetroAchievements page. (config key: ra_sfx) */
     char raSfx[16];
+    /* The TrueType face in gamedata/font that draws the game's text where no
+     * font pack is installed and the graphics preset is not Original; "none"
+     * keeps the disc's own letters. (config key: default_font) */
+    char defaultFont[64];
     /* Report a DIFFERENT disc hash to RetroAchievements than the mounted image
      * actually has, so a disc RA has no set for can load the set of one it
      * does. Empty (default) = report the real hash and change nothing.

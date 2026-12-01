@@ -1593,6 +1593,7 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
     {
         const char* base = HiresPending_PopPath(entry);
         int         looseHires = 0;
+        int         packCovers = 0;
 
         /* This upload just rewrote VRAM: any rect-keyed override covering
          * those cells now shows the wrong image. A resumed post-load wrote no
@@ -1850,6 +1851,9 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
             u32 missMask = 0;
             s32 matched  = 0;
 
+            /* Until it returns unmatched below, a pack may still cover it. */
+            packCovers = 1;
+
             if (rows < 1) rows = 1;
             if (rows > 16) rows = 16;
 
@@ -1925,6 +1929,41 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
             }
 
             TexPack_ReportUncoveredRows(entry, -1, missMask, matched);
+            packCovers = (matched > 0);
+        }
+
+        /* The port's own drawn font, where nothing installed replaced the
+         * atlas and the atlas is the retail Latin one. */
+        if (!looseHires && !packCovers && discBitDepth > 0 &&
+            FSQ_INFO_VALID(entry->info) &&
+            (int)(entry->info - &g_FileTable[0]) == FILE_1ST_FONT16_TIM &&
+            !(Font_RussianLayoutActive() && !Font_HiresGridLive()) &&
+            Font_AtlasIsRetailLatin(tim.paddr, (int)pixelRect.w, (int)pixelRect.h))
+        {
+            int            fw = 0, fh = 0;
+            unsigned char* face = Font_DefaultFaceImage(&fw, &fh);
+
+            if (face != NULL)
+            {
+                unsigned char* fit = NULL;
+                unsigned char* use = face;
+                int            rw = fw, rh = fh;
+                int            units = (int)pixelRect.w;
+                int            uh    = (int)pixelRect.h;
+
+                if (Font_FitHiresAtlasToLayout(face, fw, fh, &fit, &rw, &rh, &units, &uh))
+                    use = fit;
+                Font_PatchPackGlyphsHires(use, rw, rh, Font_HiresAtlasScale(rw, rh));
+                HiresOverride_SetForceNearestUpload(1);
+                looseHires = HiresOverride_RegisterRGBAKeyed(
+                    "default font", use, rw, rh,
+                    (int)pixelRect.x, (int)pixelRect.y, units, uh,
+                    haveClut ? (int)clutRect.x : -1, haveClut ? (int)clutRect.y : -1,
+                    discBitDepth, 0) == 0;
+                HiresOverride_SetForceNearestUpload(0);
+                free(fit);
+                free(face);
+            }
         }
     }
 

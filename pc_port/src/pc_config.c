@@ -299,6 +299,7 @@ s_PcConfig g_PcConfig = {
     .raUsername          = "",
     .raToken             = "", /* connect token from the launcher — never the password */
     .raSfx               = "playstation", /* trophy.wav, the cue this port shipped with */
+    .defaultFont         = "Tinos-Bold.ttf",
     .raSpectator         = 0,  /* 1 = evaluate + toast locally but never submit (testing) */
     .mapName        = "map0_s00"
 };
@@ -1606,6 +1607,14 @@ else if (strcmp(key, "enable_plugins") == 0)
                 strncpy(g_PcConfig.raHashOverride, value,
                         sizeof(g_PcConfig.raHashOverride) - 1);
                 g_PcConfig.raHashOverride[sizeof(g_PcConfig.raHashOverride) - 1] = '\0';
+            }
+        }
+        else if (strcmp(key, "default_font") == 0)
+        {
+            if (strlen(value) < sizeof(g_PcConfig.defaultFont))
+            {
+                strncpy(g_PcConfig.defaultFont, value, sizeof(g_PcConfig.defaultFont) - 1);
+                g_PcConfig.defaultFont[sizeof(g_PcConfig.defaultFont) - 1] = ' ';
             }
         }
         else if (strcmp(key, "ra_sfx") == 0)

@@ -134,9 +134,17 @@ int  Font_RussianLayoutActive(void);
  * is neither. */
 const unsigned char* Font_RuHiresImage(int* outW, int* outH);
 
-/* The Cyrillic font in use is drawn from russian.ttf, which also gives the
+/* The Cyrillic font in use is drawn from a TrueType face, which also gives the
  * layout cells for the two letters the atlas lacks: 0x85 and 0x93. */
 int  Font_RuTtfLive(void);
+
+/* The Latin atlas drawn from the face default_font names, as a PAL-shaped
+ * image the caller frees, carrying the active pack's letters. NULL when the
+ * face is off (the Original preset, no file) or a font pack is installed. */
+unsigned char* Font_DefaultFaceImage(int* outW, int* outH);
+
+/* The 84 base cells of a freshly read FONT16 are the retail Latin ones. */
+int  Font_AtlasIsRetailLatin(const void* pixels, int widthWords, int height);
 
 /* What a hi-res font pack was cut for, from its pixel size alone. */
 #define FONT_PACK_SHAPE_UNKNOWN 0

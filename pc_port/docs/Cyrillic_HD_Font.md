@@ -48,6 +48,10 @@ and the game draws the Russian letters from it, with no image to paint. It is
 read once at start-up. If `FONT16_RU.png` is also installed, the image wins and
 the font file is ignored.
 
+With neither file installed, Russian is drawn from the port's built-in font
+(`default_font` in `config.cfg`, Tinos Bold as shipped) on every graphics
+preset except Original, under the same rules as below.
+
 - **Format**: a plain TrueType font (`.ttf`, quadratic outlines). An OpenType
   font with TrueType outlines works under the same name. Fonts with CFF
   outlines (most `.otf` files) and variable fonts are not the target: export a

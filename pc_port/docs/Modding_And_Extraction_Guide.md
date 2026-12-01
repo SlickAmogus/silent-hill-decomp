@@ -615,6 +615,32 @@ point the game at the new `.bin`:
 This is the heavyweight path and is really aimed at code/overlay changes; for pure asset
 swaps the loose-file override in §5.1 is almost always what you want.
 
+### 5.3 The built-in text font
+
+On every graphics preset except Original, the game's text is drawn from a
+TrueType font shipped with the port instead of the disc's 12x16 pixel letters:
+
+    gamedata/font/Tinos-Bold.ttf
+
+- **Choosing the font**: `default_font = Tinos-Bold.ttf` in `config.cfg` names a
+  file in `gamedata/font`. Put another `.ttf` there and name it to try it.
+  `default_font = none` keeps the disc's own letters. It is read once at
+  start-up.
+- **What wins over it**: a font pack you installed, either
+  `gamedata/load/1ST/FONT16.png` or a texture pack that replaces the font.
+- **Look**: the game's own style is applied over the font's outlines: capitals
+  twelve rows tall, the same light-to-dark shading from the middle of a letter
+  to its top and foot, and the same one-pixel shadow. So the font file only
+  supplies the letter shapes.
+- **Spacing**: every letter keeps the width the game gives it, so no line of
+  text changes length. A letter wider than its slot is narrowed to fit, which
+  is why a naturally narrow font matches the game best.
+- **Languages**: the accented letters of the PAL languages, Polish and
+  Portuguese come from the same font. Russian uses it too unless a Russian font
+  is installed (see `Cyrillic_HD_Font.md`).
+- **Fan-translated discs**: a disc whose letters were repainted keeps its own
+  font, since the built-in one would draw Latin letters over them.
+
 ---
 
 ## 6. Quick reference
