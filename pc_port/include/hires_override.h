@@ -178,6 +178,12 @@ void HiresOverride_CharaPoolSlotReset(int slotId);
  * texture, the disc TIM's pixel size that prim UVs are measured in, and a
  * stamp that changes whenever the texture's pixels do. Returns 0 when the word
  * is not a pool slot or nothing is loaded for it. */
+/* Piece replacements: one picture of a texture page, by its texel rectangle
+ * (hires_override.c). */
+void         HiresOverride_PoolSlotSetPieces(int slotId, const char* dir);
+unsigned int HiresOverride_PieceLookup(int setIdx, int u0, int v0, int u1, int v1,
+                                       int* outNativeW, int* outNativeH, int* outOffsetX, int* outOffsetY,
+                                       int* outHiresW, int* outHiresH);
 /* Texture tool swaps: a pool row drawn from a texture the tool made. */
 int            HiresOverride_ToolSwapCount(void);
 int            HiresOverride_ToolSwapActive(int slotId, int row);

@@ -527,6 +527,7 @@ static void TexTool_Save(void)
     {
         char           tim[24], folder[16], base[256];
         char           composite[256] = "";
+        char           piece[256] = "";
         const char*    kept = TexPackLazy_SlotName(s_selSlot);
         int            w = 0, h = 0, dw = 0, dh = 0, nW = 0, nH = 0, wrote = 0;
         unsigned char* native;
@@ -605,6 +606,33 @@ static void TexTool_Save(void)
                     snprintf(composite, sizeof(composite), "gamedata/texturetool/%s/%s_reference.png", folder, stem);
                     if (!TexTool_WritePng(composite, comp, w, h))
                         composite[0] = '\0';
+
+                    /* The picture alone, cut out of the composite: the whole of
+                     * it, however many polygons draw it. In a folder named
+                     * after the texture, it is the file that replaces just this
+                     * picture (gamedata/load/<folder>/<NAME>/). */
+                    {
+                        int            rect[4] = { s_sel.uvLo[0], s_sel.uvLo[1], s_sel.uvHi[0], s_sel.uvHi[1] };
+                        int            pw, ph, y;
+                        unsigned char* cut;
+
+                        Pc_Rt_TexturePieceRect(s_selSlot, rect);
+                        if (rect[2] >= w) rect[2] = w - 1;
+                        if (rect[3] >= h) rect[3] = h - 1;
+                        pw  = rect[2] - rect[0] + 1;
+                        ph  = rect[3] - rect[1] + 1;
+                        cut = (pw > 0 && ph > 0) ? (unsigned char*)malloc((size_t)pw * (size_t)ph * 4) : NULL;
+                        if (cut != NULL)
+                        {
+                            for (y = 0; y < ph; y++)
+                                memcpy(&cut[(size_t)y * pw * 4], &comp[((size_t)(rect[1] + y) * w + rect[0]) * 4], (size_t)pw * 4);
+                            snprintf(piece, sizeof(piece), "gamedata/texturetool/%s/%s/%d_%d_%d_%d.png", folder, stem, rect[0],
+                                     rect[1], rect[2], rect[3]);
+                            if (!TexTool_WritePng(piece, cut, pw, ph))
+                                piece[0] = '\0';
+                            free(cut);
+                        }
+                    }
                     free(comp);
                 }
                 (void)used;
@@ -634,6 +662,9 @@ static void TexTool_Save(void)
                 fprintf(f, "%s, palette row %d, %dx%d texels.\n", tim, s_selSlotRow, nW, nH);
                 fprintf(f, "The file is a page that can hold several pictures; each line below is one that was\n");
                 fprintf(f, "clicked, as its texel rectangle (left,top,right,bottom) at the size above.\n");
+                fprintf(f, "The folder beside this note holds each picture you saved, alone, named by its rectangle.\n");
+                fprintf(f, "To replace one picture, put its edited .png (any size) in a folder of the same name under\n");
+                fprintf(f, "gamedata/load/%s/, with its maps beside it as <rectangle>_n.png and <rectangle>_orm.png.\n", folder);
                 fprintf(f, "The _reference.png beside this note is the composite: the whole page with every picture\n");
                 fprintf(f, "in the palette the game draws it with. Edit that one and put it in gamedata/load/%s/\n", folder);
                 fprintf(f, "under the same name; it may be any size, the rectangles scale with it. Its maps go beside\n");
@@ -653,9 +684,17 @@ static void TexTool_Save(void)
         SH_DBG_ECHO("[TEXTOOL] saved %s.png%s", base, native == NULL ? " (as drawn: the disc art of this texture is not kept)" : "");
         if (composite[0] != '\0')
             SH_DBG_ECHO("[TEXTOOL] saved the composite %s", composite);
-        if (composite[0] == '\0')
-            snprintf(composite, sizeof(composite), "%s.png", base);
-        TexTool_Toast("saved %s", composite);
+        if (piece[0] != '\0')
+        {
+            SH_DBG_ECHO("[TEXTOOL] saved the picture %s", piece);
+            TexTool_Toast("saved %s", piece);
+        }
+        else
+        {
+            if (composite[0] == '\0')
+                snprintf(composite, sizeof(composite), "%s.png", base);
+            TexTool_Toast("saved %s", composite);
+        }
         return;
     }
 

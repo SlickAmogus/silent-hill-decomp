@@ -754,6 +754,87 @@ int Pc_Rt_TextureRowMap(int slot, unsigned char* map, int w, int h)
     return rm.hits;
 }
 
+typedef struct
+{
+    int slot;
+    int rect[4];
+    int grew;
+} s_RtPieceQuery;
+
+static void Rt_PieceVisit(const s_ModelHeader* modelHdr, const MATRIX* mat, void* user)
+{
+    s_RtPieceQuery* pq = (s_RtPieceQuery*)user;
+    s_MeshHeader*   mesh;
+
+    (void)mat;
+    if (modelHdr == NULL || modelHdr->meshHdrs == NULL)
+    {
+        return;
+    }
+    for (mesh = modelHdr->meshHdrs; mesh < &modelHdr->meshHdrs[modelHdr->meshCount]; mesh++)
+    {
+        const s_Primitive* prim;
+
+        if (mesh->primitives == NULL)
+        {
+            continue;
+        }
+        for (prim = mesh->primitives; prim < &mesh->primitives[mesh->primitiveCount]; prim++)
+        {
+            const unsigned short* uvw[4] = { &prim->field_0, &prim->field_4, &prim->field_8, &prim->field_A };
+            const int             q = (((int)prim->field_2 >> 6) & 0x3FF) - HIRES_POOL_CLUT_ROW_BASE;
+            const int             n = (prim->field_C[3] != 0xFF) ? 4 : 3;
+            int                   b[4] = { 255, 255, 0, 0 }, k;
+
+            if (!(prim->field_2 & 0x8000) || q < 0 ||
+                (q / HIRES_POOL_MAX_ROWS) * 64 + ((int)prim->field_2 & 0x3F) != pq->slot)
+            {
+                continue;
+            }
+            for (k = 0; k < n; k++)
+            {
+                const int u = *uvw[k] & 0xFF, v = *uvw[k] >> 8;
+
+                if (u < b[0]) b[0] = u;
+                if (v < b[1]) b[1] = v;
+                if (u > b[2]) b[2] = u;
+                if (v > b[3]) b[3] = v;
+            }
+            /* Sharing more than an edge: tiles laid side by side stay apart. */
+            if (b[0] < pq->rect[2] && pq->rect[0] < b[2] && b[1] < pq->rect[3] && pq->rect[1] < b[3] &&
+                (b[0] < pq->rect[0] || b[1] < pq->rect[1] || b[2] > pq->rect[2] || b[3] > pq->rect[3]))
+            {
+                if (b[0] < pq->rect[0]) pq->rect[0] = b[0];
+                if (b[1] < pq->rect[1]) pq->rect[1] = b[1];
+                if (b[2] > pq->rect[2]) pq->rect[2] = b[2];
+                if (b[3] > pq->rect[3]) pq->rect[3] = b[3];
+                pq->grew = 1;
+            }
+        }
+    }
+}
+
+/* For the texture tool: grows rect (texels, inclusive) to the whole picture it
+ * is part of, which is every loaded polygon's UV box that overlaps it. */
+void Pc_Rt_TexturePieceRect(int slot, int rect[4])
+{
+    s_RtPieceQuery pq;
+    int            pass;
+
+    pq.slot = slot;
+    memcpy(pq.rect, rect, sizeof(pq.rect));
+    for (pass = 0; pass < 16; pass++)
+    {
+        pq.grew = 0;
+        Rt_ForEachWorldModel(Rt_PieceVisit, &pq);
+        if (!pq.grew)
+        {
+            break;
+        }
+    }
+    memcpy(rect, pq.rect, sizeof(pq.rect));
+}
+
 static void Rt_WorldDrop(void)
 {
     if (s_worldSent)

@@ -131,6 +131,9 @@ static int        g_initialized = 0;
 
 static int upload_rgba(GLuint* tex, const unsigned char* rgba, int w, int h, int nearest);
 static void hires_delete_tex(GLuint* tex);
+/* Piece replacements: the set (index + 1) of each pool slot, 0 = none. */
+static unsigned char g_slotPieceSet[HIRES_POOL_SLOT_MAX];
+extern int           g_PsxPoolPieceSetOut;
 static void bgr555_to_rgba(unsigned short cx, unsigned char* out);
 
 /* Force GL_NEAREST (point) sampling on the next upload(s), set by the font TIM
@@ -2613,13 +2616,15 @@ unsigned int HiresOverride_LookupByTpageClut(int tpage, int clut,
                     if (outOffsetY)      *outOffsetY      = 0;
                     if (outHiresW)       *outHiresW       = s->rowW[useRow];
                     if (outHiresH)       *outHiresH       = s->rowH[useRow];
+                    g_PsxPoolPieceSetOut = (int)g_slotPieceSet[slotId] - 1;
                     if (g_toolSwapCount > 0)
                     {
                         const ToolSwap* sw = tool_swap_find(slotId, useRow);
 
                         if (sw != NULL)
                         {
-                            g_PsxPoolLayerOut = -1;
+                            g_PsxPoolLayerOut    = -1;
+                            g_PsxPoolPieceSetOut = -1;
                             if (outHiresW) *outHiresW = sw->w;
                             if (outHiresH) *outHiresH = sw->h;
                             return (unsigned int)sw->tex;
@@ -2932,4 +2937,178 @@ int HiresOverride_PbrLookup(unsigned int color, unsigned int* nrm, unsigned int*
     *nrm = s_pbr[i].nrm;
     *orm = s_pbr[i].orm;
     return 1;
+}
+
+/* ---- Piece replacements ----------------------------------------------------
+ * A disc texture is a page of unrelated pictures (a door, floor tiles, a
+ * poster). A folder named after the TIM, beside it in gamedata/load, replaces
+ * them one at a time: <x0>_<y0>_<x1>_<y1>.png is the picture in that texel
+ * rectangle of the page, at any size, with its own _n / _orm maps. Each is a
+ * texture of its own, loaded the first time a polygon inside its rectangle is
+ * drawn, so a page nobody made pieces for costs nothing. */
+#include <dirent.h>
+
+#define PIECE_SET_MAX 48
+#define PIECE_MAX     96
+typedef struct {
+    short          x0, y0, x1, y1;
+    GLuint         tex;
+    unsigned short w, h;
+    char           state; /* 0 not loaded yet, 1 loaded, 2 unreadable */
+} Piece;
+typedef struct {
+    char  dir[112];
+    int   count;
+    Piece p[PIECE_MAX];
+} PieceSet;
+static PieceSet* g_pieceSets[PIECE_SET_MAX];
+
+static void piece_set_free(int idx)
+{
+    PieceSet* ps = g_pieceSets[idx];
+    int       i;
+
+    if (ps == NULL)
+        return;
+    for (i = 0; i < ps->count; i++)
+    {
+        if (ps->p[i].tex != 0)
+            hires_delete_tex(&ps->p[i].tex);
+    }
+    free(ps);
+    g_pieceSets[idx] = NULL;
+}
+
+/* dir: "gamedata/load/BG/HP1F012" (the TIM's path without its extension), or
+ * NULL for a slot that takes no pieces. Called at every registration of the
+ * slot, so a slot handed to another TIM drops the old set. */
+void HiresOverride_PoolSlotSetPieces(int slotId, const char* dir)
+{
+    DIR*           d;
+    struct dirent* e;
+    PieceSet*      ps;
+    int            i, idx = -1, old;
+
+    if (slotId < 0 || slotId >= HIRES_POOL_SLOT_MAX)
+        return;
+    old = (int)g_slotPieceSet[slotId] - 1;
+    g_slotPieceSet[slotId] = 0;
+    if (dir != NULL)
+    {
+        for (i = 0; i < PIECE_SET_MAX; i++)
+        {
+            if (g_pieceSets[i] != NULL && strcmp(g_pieceSets[i]->dir, dir) == 0)
+                idx = i;
+        }
+    }
+    if (old >= 0 && old != idx)
+    {
+        for (i = 0; i < HIRES_POOL_SLOT_MAX; i++)
+        {
+            if ((int)g_slotPieceSet[i] - 1 == old)
+                break;
+        }
+        if (i == HIRES_POOL_SLOT_MAX)
+            piece_set_free(old);
+    }
+    if (dir == NULL)
+        return;
+    if (idx >= 0)
+    {
+        g_slotPieceSet[slotId] = (unsigned char)(idx + 1);
+        return;
+    }
+    d = opendir(dir);
+    if (d == NULL)
+        return;
+    ps = (PieceSet*)calloc(1, sizeof(PieceSet));
+    while (ps != NULL && (e = readdir(d)) != NULL && ps->count < PIECE_MAX)
+    {
+        int  x0, y0, x1, y1;
+        char rest[16];
+
+        if (sscanf(e->d_name, "%d_%d_%d_%d%15s", &x0, &y0, &x1, &y1, rest) == 5 &&
+            (strcmp(rest, ".png") == 0 || strcmp(rest, ".PNG") == 0) && x0 >= 0 && y0 >= 0 && x1 >= x0 && y1 >= y0 &&
+            x1 < 1024 && y1 < 1024)
+        {
+            Piece* pc = &ps->p[ps->count++];
+
+            pc->x0 = (short)x0;
+            pc->y0 = (short)y0;
+            pc->x1 = (short)x1;
+            pc->y1 = (short)y1;
+        }
+    }
+    closedir(d);
+    if (ps == NULL || ps->count == 0)
+    {
+        free(ps);
+        return;
+    }
+    for (i = 0; i < PIECE_SET_MAX && g_pieceSets[i] != NULL; i++)
+    {
+    }
+    if (i == PIECE_SET_MAX)
+    {
+        free(ps);
+        SH_DBG("[PIECES] %s: too many textures with pieces loaded at once", dir);
+        return;
+    }
+    snprintf(ps->dir, sizeof(ps->dir), "%s", dir);
+    g_pieceSets[i]         = ps;
+    g_slotPieceSet[slotId] = (unsigned char)(i + 1);
+    SH_DBG("[PIECES] %s: %d piece replacement(s)", dir, ps->count);
+}
+
+/* The piece a polygon is drawn from, by the texel box of its UVs, or 0. A
+ * polygon's far edge may name the last texel or the one past it. */
+unsigned int HiresOverride_PieceLookup(int setIdx, int u0, int v0, int u1, int v1,
+                                       int* outNativeW, int* outNativeH, int* outOffsetX, int* outOffsetY,
+                                       int* outHiresW, int* outHiresH)
+{
+    PieceSet* ps;
+    int       i;
+
+    if (setIdx < 0 || setIdx >= PIECE_SET_MAX || (ps = g_pieceSets[setIdx]) == NULL)
+        return 0;
+    for (i = 0; i < ps->count; i++)
+    {
+        Piece* pc = &ps->p[i];
+
+        if (u0 < pc->x0 || v0 < pc->y0 || u1 > pc->x1 + 1 || v1 > pc->y1 + 1 || pc->state == 2)
+            continue;
+        if (pc->state == 0)
+        {
+            char           path[176];
+            int            w = 0, h = 0;
+            unsigned char* rgba;
+
+            snprintf(path, sizeof(path), "%s/%d_%d_%d_%d.png", ps->dir, pc->x0, pc->y0, pc->x1, pc->y1);
+            rgba      = pbr_read(path, &w, &h);
+            pc->state = 2;
+            if (rgba != NULL)
+            {
+                HiresOverride_PbrBegin(path);
+                if (upload_rgba(&pc->tex, rgba, w, h, (w == pc->x1 - pc->x0 + 1 && h == pc->y1 - pc->y0 + 1)) == 0)
+                {
+                    pc->w     = (unsigned short)w;
+                    pc->h     = (unsigned short)h;
+                    pc->state = 1;
+                    SH_DBG("[PIECES] loaded %s (%dx%d)", path, w, h);
+                }
+                HiresOverride_PbrEnd();
+                stbi_image_free(rgba);
+            }
+            if (pc->state != 1)
+                continue;
+        }
+        *outNativeW = pc->x1 - pc->x0 + 1;
+        *outNativeH = pc->y1 - pc->y0 + 1;
+        *outOffsetX = -pc->x0;
+        *outOffsetY = -pc->y0;
+        *outHiresW  = pc->w;
+        *outHiresH  = pc->h;
+        return (unsigned int)pc->tex;
+    }
+    return 0;
 }

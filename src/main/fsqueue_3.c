@@ -1408,6 +1408,26 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
                                              (int)pixelRect.w;
         int nativeH = (int)pixelRect.h;
         const char* loosePath = HiresPending_PopPath(entry);
+        /* Piece replacements: a folder named after the TIM, beside it. */
+        {
+            extern void HiresOverride_PoolSlotSetPieces(int slotId, const char* dir);
+            char        pieceDir[176], pieceFolder[16], pieceName[32];
+            char*       dot;
+
+            if (g_PcConfig.allowLooseFiles && FSQ_INFO_VALID(entry->info))
+            {
+                Loose_BasePathForFile(entry->info, 0, pieceDir, sizeof(pieceDir), pieceFolder, sizeof(pieceFolder),
+                                      pieceName, sizeof(pieceName));
+                dot = strrchr(pieceDir, '.');
+                if (dot != NULL && strchr(dot, '/') == NULL)
+                    *dot = '\0';
+                HiresOverride_PoolSlotSetPieces(slotId, pieceDir);
+            }
+            else
+            {
+                HiresOverride_PoolSlotSetPieces(slotId, NULL);
+            }
+        }
         int registered = 0;
         /* Ownership is enforced inside HiresPending_PopPath now (file-keyed +
          * name-checked), so every pop site is covered, not just this one. */
