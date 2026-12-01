@@ -184,11 +184,13 @@ void Pc_FreeCamHud_Preload(void)
     SH_DBG("[FREECAMHUD] no usable font - controls panel disabled");
 }
 
-#define FCH_ROWS 16
+#define FCH_ROWS 9
+/* The texture tool's panel lists more: what the surface is, then its keys. */
+#define FCH_MARK_ROWS 16
 
 /* Rows are "key\tdescription"; the key column is right-aligned so the
  * descriptions line up. White glyphs, dark outline, straight alpha. */
-static GLuint fch_bake(const char* rows[FCH_ROWS], int count, float px, int* outW, int* outH)
+static GLuint fch_bake(const char* rows[], int count, float px, int* outW, int* outH)
 {
     const float scale   = stbtt_ScaleForPixelHeight(&s_font, px);
     const int   outline = px >= 22.0f ? 2 : 1;
@@ -581,7 +583,7 @@ void Pc_LocMarkHud_Draw(void)
     extern unsigned Pc_LocMarker_HudGlTexture(float uv[4]);
     extern int g_PcQuickOptionsActive;
     const char*          name = NULL;
-    const char*          rows[FCH_ROWS];
+    const char*          rows[FCH_MARK_ROWS];
     const unsigned char* rgba = NULL;
     int                  imgW = 0, imgH = 0, key, count, px;
     GLint                vp[4];
@@ -591,7 +593,7 @@ void Pc_LocMarkHud_Draw(void)
     GLint      prevEqRgb = GL_FUNC_ADD, prevEqA = GL_FUNC_ADD;
     GLboolean  prevBlend, prevDepth, prevCull;
 
-    key = Pc_LocMarker_Hud(&name, rows, FCH_ROWS, &rgba, &imgW, &imgH);
+    key = Pc_LocMarker_Hud(&name, rows, FCH_MARK_ROWS, &rgba, &imgW, &imgH);
     if (key == 0 || g_PcQuickOptionsActive || !s_fontOk || g_GameWork.gameState != GameState_InGame)
         return;
     count = key & 31;
