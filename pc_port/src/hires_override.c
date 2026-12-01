@@ -2758,7 +2758,7 @@ void HiresOverride_LogStats(void)
  * With no companion anywhere the table stays empty and the lookup returns at
  * once, so nothing changes for anyone without them. */
 #define PBR_TABLE 1024
-typedef struct { GLuint color, nrm, orm; } PbrLink;
+typedef struct { GLuint color, nrm, orm; int height; } PbrLink;
 static PbrLink s_pbr[PBR_TABLE];
 static int     s_pbrCount = 0;
 
@@ -2768,6 +2768,7 @@ static struct
     unsigned char* rgba[2];
     int            w[2], h[2];
     GLuint         tex[2];
+    int            height; /* the normal map's alpha carries a height map */
 } s_pbrPending;
 
 extern FILE* Pc_LooseFOpen(const char* path, const char* mode);
@@ -2868,8 +2869,9 @@ static void pbr_attach(GLuint color)
     if (s_pbr[i].color == 0)
         s_pbrCount++;
     s_pbr[i].color = color;
-    s_pbr[i].nrm   = s_pbrPending.tex[0];
-    s_pbr[i].orm   = s_pbrPending.tex[1];
+    s_pbr[i].nrm    = s_pbrPending.tex[0];
+    s_pbr[i].orm    = s_pbrPending.tex[1];
+    s_pbr[i].height = (s_pbrPending.tex[0] != 0) ? s_pbrPending.height : 0;
 }
 
 static int upload_rgba(GLuint* tex, const unsigned char* rgba, int w, int h, int nearest)
@@ -2908,6 +2910,50 @@ void HiresOverride_PbrBegin(const char* colorPath)
         if (s_pbrPending.rgba[k] != NULL)
             SH_DBG("[PBR] %s (%dx%d)", path, s_pbrPending.w[k], s_pbrPending.h[k]);
     }
+    /* A height map (_h.png, white = raised) rides in the alpha of the normal
+     * map, so parallax costs no texture unit of its own: resampled to the
+     * normal map's size, or under a flat normal map where there is none. A
+     * normal map without one is opaque, which the shader reads as no relief. */
+    s_pbrPending.height = 0;
+    {
+        int            hw = 0, hh = 0, x, y;
+        unsigned char* hgt;
+
+        snprintf(path, sizeof(path), "%s_h.png", stem);
+        hgt = pbr_read(path, &hw, &hh);
+        if (hgt != NULL && s_pbrPending.rgba[0] == NULL)
+        {
+            s_pbrPending.rgba[0] = (unsigned char*)malloc((size_t)hw * (size_t)hh * 4);
+            s_pbrPending.w[0]    = hw;
+            s_pbrPending.h[0]    = hh;
+            for (x = 0; s_pbrPending.rgba[0] != NULL && x < hw * hh; x++)
+            {
+                s_pbrPending.rgba[0][x * 4 + 0] = 128;
+                s_pbrPending.rgba[0][x * 4 + 1] = 128;
+                s_pbrPending.rgba[0][x * 4 + 2] = 255;
+            }
+        }
+        if (s_pbrPending.rgba[0] != NULL)
+        {
+            const int nw = s_pbrPending.w[0], nh = s_pbrPending.h[0];
+
+            for (y = 0; y < nh; y++)
+            {
+                for (x = 0; x < nw; x++)
+                {
+                    s_pbrPending.rgba[0][(y * nw + x) * 4 + 3] =
+                        (hgt != NULL) ? hgt[(((y * hh) / nh) * hw + (x * hw) / nw) * 4] : 255;
+                }
+            }
+            if (hgt != NULL)
+            {
+                s_pbrPending.height = 1;
+                SH_DBG("[PBR] %s (%dx%d)", path, hw, hh);
+            }
+        }
+        if (hgt != NULL)
+            stbi_image_free(hgt);
+    }
     s_pbrPending.active = (s_pbrPending.rgba[0] != NULL || s_pbrPending.rgba[1] != NULL);
 }
 
@@ -2937,6 +2983,22 @@ int HiresOverride_PbrLookup(unsigned int color, unsigned int* nrm, unsigned int*
     *nrm = s_pbr[i].nrm;
     *orm = s_pbr[i].orm;
     return 1;
+}
+
+/* 1 when this normal map carries a height map in its alpha. Asked once per
+ * draw call that has maps at all. */
+int HiresOverride_PbrHasHeight(unsigned int nrm)
+{
+    int i;
+
+    if (s_pbrCount == 0 || nrm == 0)
+        return 0;
+    for (i = 0; i < PBR_TABLE; i++)
+    {
+        if (s_pbr[i].color != 0 && s_pbr[i].nrm == nrm)
+            return s_pbr[i].height;
+    }
+    return 0;
 }
 
 /* ---- Piece replacements ----------------------------------------------------

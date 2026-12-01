@@ -563,6 +563,7 @@ belongs to with `_n` or `_orm` before the extension:
 BG/SC1FZ1.TIM.png        colour (the replacement itself)
 BG/SC1FZ1.TIM_n.png      normal map
 BG/SC1FZ1.TIM_orm.png    occlusion / roughness / metal
+BG/SC1FZ1.TIM_h.png      height (parallax)
 
 BG/SC1FZ1.TIM.p02.png    one palette row's colour
 BG/SC1FZ1.TIM.p02_n.png  that row's normal map
@@ -576,7 +577,15 @@ BG/SC1FZ1.TIM.p02_orm.png
   (0 = mirror-sharp highlight, 1 = none to speak of), blue is metal (0 = plain, 1 = the
   highlight takes the surface's own colour).
 
-Either can ship without the other, and neither has to match the colour image's size. They
+- **Height map (`_h`)**: greyscale, white is the surface and black the deepest point below
+  it. It gives the surface real-looking depth (parallax occlusion): grout sinks between
+  tiles, panels sit back in a door, and nearer relief hides what lies behind it as the
+  camera moves. `pbr_parallax_depth` in `config.cfg` is how deep black lies, in
+  centimetres (default about 2.3, 0 turns it off, 20 at most). The outline of the surface
+  stays flat, and the relief casts no shadow of its own yet. On one picture of a page it
+  needs a piece file (see above), so the shifted view stays inside that picture.
+
+Any of them can ship without the others, and none has to match the colour image's size. They
 light the surface with the flashlight and the match only: the game's own lighting is baked
 into its vertex colours and has no direction to bump against. Both maps work with every
 flashlight mode, and they show most with *Modern*.

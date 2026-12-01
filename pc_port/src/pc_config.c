@@ -1478,6 +1478,14 @@ else if (strcmp(key, "enable_plugins") == 0)
             float v = (float)atof(value);
             g_PcConfig.rtAoRadius = (v < 8.0f) ? 8.0f : ((v > 2000.0f) ? 2000.0f : v);
         }
+        else if (strcmp(key, "pbr_parallax_depth") == 0)
+        {
+            /* How deep a height map (_h.png) goes, in centimetres; 0 = off.
+             * The renderer works in 1/256 m. */
+            extern float g_PsyX_ParallaxDepth;
+            float        v = (float)atof(value);
+            g_PsyX_ParallaxDepth = ((v < 0.0f) ? 0.0f : ((v > 20.0f) ? 20.0f : v)) * 2.56f;
+        }
         else if (strcmp(key, "rt_half_resolution") == 0)
         {
             g_PcConfig.rtHalfRes = atoi(value) ? 1 : 0;
