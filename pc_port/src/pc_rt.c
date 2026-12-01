@@ -737,9 +737,18 @@ void Pc_Rt_ApplyConfig(void)
     g_PsyX_RtShadowSoftness = g_PcConfig.rtShadowSoftness;
 }
 
+extern int GR_RtWarmUp(void);
+int g_PcRtCullOff = 0;
+
 void Pc_Rt_FrameUpdate(void)
 {
     s_RtReflectiveSet set;
+
+    /* A mirror shows what is off screen, and so do a shadow and bounced
+     * light: with the game's view culling on, the world ended at the edge
+     * of the screen in a reflection. Only with a ray-traced effect running. */
+    g_PcRtCullOff = (g_PcConfig.rtShadows || g_PcConfig.rtReflections || g_PcConfig.rtAo || g_PcConfig.rtGi) &&
+                    GR_RtWarmUp();
 
     /* Asked only by a ray-traced frame. */
     g_PsyX_RtPoolTexture = HiresOverride_PoolSlotPeek;

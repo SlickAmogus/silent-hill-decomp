@@ -642,6 +642,11 @@ typedef struct {
 
 extern s_PcConfig g_PcConfig;
 
+/* View culling is off by the player's setting, or while a ray-traced effect
+ * runs (pc_rt.c): a reflection shows what the screen does not. */
+extern int g_PcRtCullOff;
+#define PC_CULL_OFF() (g_PcConfig.disableCulling || g_PcRtCullOff)
+
 /* True while the experimental whole-town render mode applies: exterior map,
  * street room, whole_map_exteriors + preload_chunks + resident_textures all
  * on. Implemented in bodyprog_80040B74.c (needs g_Map/g_SavegamePtr). */

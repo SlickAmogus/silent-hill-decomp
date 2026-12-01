@@ -3225,7 +3225,7 @@ void Gfx_MeshDraw(s_MeshHeader* meshHdr, s_GteScratchData* scratchData, GsOT_TAG
             : (float)psxHalfW) / (g_PsxWorldHScale > 0.01f ? g_PsxWorldHScale : 1.0f);
         s32 halfW = (s32)(visibleHalfW + 64.5f); /* generous by policy */
         if (halfW < psxHalfW) halfW = psxHalfW;
-        if (g_PcConfig.disableCulling) halfW = 0x3FFF;
+        if (PC_CULL_OFF()) halfW = 0x3FFF;
         scratchData->field_380.s_0.field_0 = halfW;
     }
 #else
@@ -4501,7 +4501,7 @@ void func_80059E34(u32 arg0, s_MeshHeader* meshHdr, s_GteScratchData* scratchDat
             : (float)psxHalfW) / (g_PsxWorldHScale > 0.01f ? g_PsxWorldHScale : 1.0f);
         s32 halfW = (s32)(visibleHalfW + 64.5f); /* generous by policy */
         if (halfW < psxHalfW) halfW = psxHalfW;
-        if (g_PcConfig.disableCulling) halfW = 0x3FFF;
+        if (PC_CULL_OFF()) halfW = 0x3FFF;
         scratchData->field_380.s_0.field_0 = halfW;
     }
 #else
