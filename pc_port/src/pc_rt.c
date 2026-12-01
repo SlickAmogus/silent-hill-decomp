@@ -576,12 +576,52 @@ static void Rt_ModelAppend(const s_ModelHeader* modelHdr, const MATRIX* mat)
                     unsigned tex = 0, stamp = 0;
                     int      nativeW = 0, nativeH = 0;
 
-                    if (HiresOverride_PoolSlotPeek(prim->field_2, &tex, &nativeW, &nativeH, &stamp) &&
+                    const int pieceSet = HiresOverride_PoolSlotPieceSet(prim->field_2);
+                    int       done     = 0;
+
+                    /* A replaced picture of the page is its own texture: the
+                     * same lookup the renderer makes, by the polygon's box. */
+                    if (pieceSet >= 0)
+                    {
+                        int      box[4] = { 255, 255, 0, 0 };
+                        int      pw = 0, ph = 0, offX = 0, offY = 0, hiW = 0, hiH = 0;
+                        unsigned piece;
+
+                        for (k = 0; k < ((vi[3] != vi[2]) ? 4 : 3); k++)
+                        {
+                            const int u = *uvw[k] & 0xFF;
+                            const int v = *uvw[k] >> 8;
+
+                            box[0] = u < box[0] ? u : box[0];
+                            box[1] = v < box[1] ? v : box[1];
+                            box[2] = u > box[2] ? u : box[2];
+                            box[3] = v > box[3] ? v : box[3];
+                        }
+                        piece = HiresOverride_PieceLookup(pieceSet, box[0], box[1], box[2], box[3], &pw, &ph, &offX,
+                                                          &offY, &hiW, &hiH);
+                        if (piece != 0)
+                        {
+                            float uvp[6];
+
+                            for (k = 0; k < 3; k++)
+                            {
+                                uvp[k * 2 + 0] = out->uv[k * 2 + 0] + (float)offX;
+                                uvp[k * 2 + 1] = out->uv[k * 2 + 1] + (float)offY;
+                            }
+                            if (PsyX_RtAtlasMapUV(piece, ((unsigned)hiW << 16) ^ ((unsigned)(-offX) << 8) ^ (unsigned)(-offY), pw, ph, 1, uvp,
+                                                  out->uv))
+                            {
+                                out->flags |= PSYX_RT_PRIM_ATLAS;
+                                done = 1;
+                            }
+                        }
+                    }
+                    if (!done && HiresOverride_PoolSlotPeek(prim->field_2, &tex, &nativeW, &nativeH, &stamp) &&
                         PsyX_RtAtlasMapUV(tex, stamp, nativeW, nativeH, 1, out->uv, out->uv))
                     {
                         out->flags |= PSYX_RT_PRIM_ATLAS;
                     }
-                    else
+                    else if (!done)
                     {
                         out->flags |= PSYX_RT_PRIM_UNTEXTURED;
                     }

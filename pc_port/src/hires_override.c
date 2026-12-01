@@ -1943,6 +1943,37 @@ int HiresOverride_PoolSlotPeek(int clutWord, unsigned* outGlTexture, int* outNat
     return 1;
 }
 
+/* The piece set the renderer would consult for this texture word, or -1. */
+int HiresOverride_PoolSlotPieceSet(int clutWord)
+{
+    const int q = ((clutWord >> 6) & 0x3FF) - HIRES_POOL_CLUT_ROW_BASE;
+    int       slotId;
+
+    if (!(clutWord & 0x8000) || q < 0)
+    {
+        return -1;
+    }
+    slotId = (q / HIRES_POOL_MAX_ROWS) * 64 + (clutWord & 0x3F);
+    if (slotId >= HIRES_POOL_SLOT_MAX || g_slotPieceSet[slotId] == 0)
+    {
+        return -1;
+    }
+    if (g_toolSwapCount > 0)
+    {
+        int row = q % HIRES_POOL_MAX_ROWS;
+
+        if (g_poolSlots[slotId].glTexture[row] == 0)
+        {
+            row = 0;
+        }
+        if (tool_swap_find(slotId, row) != NULL)
+        {
+            return -1;
+        }
+    }
+    return (int)g_slotPieceSet[slotId] - 1;
+}
+
 int HiresOverride_PoolSlotRegisterRGBA(int slotId, int row,
                                        const unsigned char* rgba, int w, int h,
                                        int nativePixelW, int nativePixelH)

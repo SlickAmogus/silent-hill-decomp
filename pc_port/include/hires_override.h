@@ -184,6 +184,7 @@ void         HiresOverride_PoolSlotSetPieces(int slotId, const char* dir);
 unsigned int HiresOverride_PieceLookup(int setIdx, int u0, int v0, int u1, int v1,
                                        int* outNativeW, int* outNativeH, int* outOffsetX, int* outOffsetY,
                                        int* outHiresW, int* outHiresH);
+int          HiresOverride_PoolSlotPieceSet(int clutWord);
 /* Texture tool swaps: a pool row drawn from a texture the tool made. */
 int            HiresOverride_ToolSwapCount(void);
 int            HiresOverride_ToolSwapActive(int slotId, int row);
