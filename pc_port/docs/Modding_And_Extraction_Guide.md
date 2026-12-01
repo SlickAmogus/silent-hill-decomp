@@ -141,6 +141,9 @@ via the same ISO9660 reader the game uses).
   extract instead, laid out like the disc, so its `BG`, `CHARA`... folders copy straight into
   `gamedata/load`. Same result as *Reference ▾ → Every texture…*, which also builds the whole-tree
   palette-row index the composites are derived from.
+  Tick *Also cut each texture into its separate pictures* to get, beside each composite, a
+  folder `NAME/` holding every picture of that page as a file of its own (see *Replacing
+  one picture of a texture* in §5.1).
 - **TIM → PNG…** / **Bulk → PNG…** — convert individual `.TIM` files, or recursively
   convert every `.TIM` under a folder to `<name>.png` in place (with an option to delete the
   originals). This is the quick way to turn an extracted texture tree into PNGs for the
@@ -518,6 +521,38 @@ they warn and tell you to edit that sheet's `pNN.png` set instead, which is the 
 paint those texels correctly. 30 of the 995 composable sheets are over the line (the worst
 are `BG/THRB502H` 88%, `BG/RSRG1F` 81%, `ITEM/DRILL` 80%, `BG/HU1F051` 70%); `compose-all`
 lists every one of them at the end, and `--exclude-shared 20` skips writing them at all.
+
+#### Replacing one picture of a texture
+
+A disc texture is a page of unrelated pictures: one hospital page holds a door, floor
+tiles, a clock, posters and the reception counter. Each can be replaced alone, at any
+size, with its own maps. Make a folder named after the texture, beside where the texture
+itself would go, and name each file by the texel rectangle of the picture it replaces
+(left, top, right, bottom, counted in the original page's texels):
+
+```
+BG/HP1F012/0_160_47_255.png        the door
+BG/HP1F012/0_160_47_255_n.png      its normal map
+BG/HP1F012/0_160_47_255_orm.png    its occlusion / roughness / metal
+BG/HP1F012/64_16_95_79.png         the clock
+```
+
+You do not work the rectangles out by hand:
+
+- The launcher's extract dialog cuts every texture into its pictures (*Also cut each
+  texture into its separate pictures*): the folders it writes are already named this way.
+- In game, the texture tool (`texturetool` in the console) saves the picture you click
+  under `gamedata/texturetool/`, named the same way.
+
+A picture is whatever rectangle the file names, so two files may split a picture the tools
+kept whole, or one may cover several. A polygon takes a piece when all of its texture
+coordinates fall inside the rectangle. Pieces sit on top of whatever the page is otherwise
+drawn from (the disc art, a whole replacement or a texture pack), and a picture with no
+file keeps drawing from that. A piece is loaded the first time it is drawn, and a texture
+with no such folder loads exactly as before.
+
+Not covered yet: ray-traced reflections show the page without its pieces, and so do the
+distant buildings of full town rendering.
 
 #### PBR maps: normal, occlusion, roughness, metal
 

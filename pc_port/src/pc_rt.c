@@ -800,9 +800,20 @@ static void Rt_PieceVisit(const s_ModelHeader* modelHdr, const MATRIX* mat, void
                 if (u > b[2]) b[2] = u;
                 if (v > b[3]) b[3] = v;
             }
-            /* Sharing more than an edge: tiles laid side by side stay apart. */
-            if (b[0] < pq->rect[2] && pq->rect[0] < b[2] && b[1] < pq->rect[3] && pq->rect[1] < b[3] &&
-                (b[0] < pq->rect[0] || b[1] < pq->rect[1] || b[2] > pq->rect[2] || b[3] > pq->rect[3]))
+            /* Overlapping, or meeting along an edge both name: one picture
+             * drawn by several polygons has them meet on the same texel row
+             * or column. Tiles laid side by side (0-31, 32-63) share none and
+             * stay apart, and so do boxes that meet at a corner alone. */
+            {
+                const int ox = ((b[2] < pq->rect[2]) ? b[2] : pq->rect[2]) - ((b[0] > pq->rect[0]) ? b[0] : pq->rect[0]);
+                const int oy = ((b[3] < pq->rect[3]) ? b[3] : pq->rect[3]) - ((b[1] > pq->rect[1]) ? b[1] : pq->rect[1]);
+
+                if (ox < 0 || oy < 0 || (ox == 0 && oy == 0) ||
+                    (b[0] >= pq->rect[0] && b[1] >= pq->rect[1] && b[2] <= pq->rect[2] && b[3] <= pq->rect[3]))
+                {
+                    continue;
+                }
+            }
             {
                 if (b[0] < pq->rect[0]) pq->rect[0] = b[0];
                 if (b[1] < pq->rect[1]) pq->rect[1] = b[1];

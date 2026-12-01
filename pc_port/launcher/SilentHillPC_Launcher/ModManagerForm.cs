@@ -1170,7 +1170,7 @@ namespace SilentHillPC_Launcher
             using (var dlg = new Form())
             {
                 dlg.Text            = Loc.T("Extract Disc Image");
-                dlg.ClientSize      = new Size(460, 226);
+                dlg.ClientSize      = new Size(460, 250);
                 dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
                 dlg.StartPosition   = FormStartPosition.CenterParent;
                 dlg.MaximizeBox     = false;
@@ -1206,24 +1206,29 @@ namespace SilentHillPC_Launcher
                                            Location = new Point(12, 122), AutoSize = true };
                 var chkSub = new CheckBox { Text = Loc.F("Put composites in a subfolder ({0})", CompositeSubfolder),
                                            Location = new Point(30, 146), AutoSize = true, Enabled = false };
+                var chkCut = new CheckBox { Text = Loc.T("Also cut each texture into its separate pictures"),
+                                           Location = new Point(30, 170), AutoSize = true, Enabled = false };
                 chkRef.CheckedChanged += (s, e) =>
                 {
                     chkSub.Enabled = chkRef.Checked;
-                    if (!chkRef.Checked) chkSub.Checked = false;
+                    chkCut.Enabled = chkRef.Checked;
+                    if (!chkRef.Checked) { chkSub.Checked = false; chkCut.Checked = false; }
                 };
                 dlg.Controls.Add(chk);
                 dlg.Controls.Add(chkDel);
                 dlg.Controls.Add(chkRef);
                 dlg.Controls.Add(chkSub);
+                dlg.Controls.Add(chkCut);
 
-                var ok     = new Button { Text = Loc.T("Extract"), Location = new Point(276, 186), Size = new Size(84, 28), DialogResult = DialogResult.OK };
-                var cancel = new Button { Text = Loc.T("Cancel"),  Location = new Point(364, 186), Size = new Size(84, 28), DialogResult = DialogResult.Cancel };
+                var ok     = new Button { Text = Loc.T("Extract"), Location = new Point(276, 210), Size = new Size(84, 28), DialogResult = DialogResult.OK };
+                var cancel = new Button { Text = Loc.T("Cancel"),  Location = new Point(364, 210), Size = new Size(84, 28), DialogResult = DialogResult.Cancel };
                 // The delete box shares a row with the convert box; push it right if
                 // the translated convert label reaches it, and widen the dialog to fit.
                 chkDel.Left = Math.Max(chkDel.Left, 12 + chk.PreferredSize.Width + 16);
                 int wantW = Math.Max(Math.Max(Math.Max(chkDel.Left + chkDel.PreferredSize.Width,
                                                        12 + chkRef.PreferredSize.Width),
-                                              chkSub.Left + chkSub.PreferredSize.Width) + 12,
+                                              Math.Max(chkSub.Left + chkSub.PreferredSize.Width,
+                                                       chkCut.Left + chkCut.PreferredSize.Width)) + 12,
                                      dlg.ClientSize.Width);
                 if (wantW > dlg.ClientSize.Width)
                 {
@@ -1242,6 +1247,7 @@ namespace SilentHillPC_Launcher
                 deleteTim = chk.Checked && chkDel.Checked;
                 buildRefs = chkRef.Checked;
                 refsInSub = chkRef.Checked && chkSub.Checked;
+                ClutComposer.CutPieces = chkRef.Checked && chkCut.Checked;
                 return !string.IsNullOrEmpty(outDir);
             }
         }

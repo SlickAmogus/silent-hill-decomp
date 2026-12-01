@@ -864,6 +864,7 @@ namespace SilentHillPC_Launcher
 
         public class ComposeResult
         {
+            public int Pieces;
             public string Path;
             public int Width, Height;
             public int Covered, Total;
@@ -936,7 +937,84 @@ namespace SilentHillPC_Launcher
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             using (var bmp = RgbaToBitmap(comp, W, H))
                 bmp.Save(outPng, ImageFormat.Png);
+            if (CutPieces) res.Pieces = WritePieces(comp, W, H, prims, outPng);
             return res;
+        }
+
+        /// <summary>Set by the extract dialog: beside each composite, also write every
+        /// separate picture of the page as a file of its own.</summary>
+        public static bool CutPieces;
+
+        /// <summary>The separate pictures of a page: the UV boxes of its polygons, with boxes
+        /// that overlap or share an edge merged into one: a picture drawn by several polygons
+        /// has them meet on the same texel row or column, while tiles laid side by side
+        /// (0-31, 32-63) share none and stay apart. Texel rectangles, inclusive.</summary>
+        private static List<int[]> PieceRects(List<Prim> prims, int W, int H)
+        {
+            var seen = new HashSet<long>();
+            var rects = new List<int[]>();
+            for (int i = 0; i < prims.Count; i++)
+            {
+                Prim p = prims[i];
+                int x0 = Math.Min(Math.Min(p.U0, p.U1), p.U2), x1 = Math.Max(Math.Max(p.U0, p.U1), p.U2);
+                int y0 = Math.Min(Math.Min(p.V0, p.V1), p.V2), y1 = Math.Max(Math.Max(p.V0, p.V1), p.V2);
+                if (!p.Tri)
+                {
+                    x0 = Math.Min(x0, p.U3); x1 = Math.Max(x1, p.U3);
+                    y0 = Math.Min(y0, p.V3); y1 = Math.Max(y1, p.V3);
+                }
+                x1 = Math.Min(x1, W - 1); y1 = Math.Min(y1, H - 1);
+                if (x1 <= x0 || y1 <= y0) continue;
+                long key = ((long)x0 << 48) | ((long)y0 << 32) | ((long)x1 << 16) | (long)y1;
+                if (seen.Add(key)) rects.Add(new[] { x0, y0, x1, y1 });
+            }
+            bool merged = true;
+            while (merged)
+            {
+                merged = false;
+                for (int i = 0; i < rects.Count && !merged; i++)
+                    for (int j = i + 1; j < rects.Count; j++)
+                    {
+                        int[] a = rects[i], b = rects[j];
+                        int ox = Math.Min(a[2], b[2]) - Math.Max(a[0], b[0]);
+                        int oy = Math.Min(a[3], b[3]) - Math.Max(a[1], b[1]);
+                        // Overlapping, or meeting along an edge both name (one picture
+                        // drawn by several polygons). Meeting at a corner alone is not.
+                        if (ox >= 0 && oy >= 0 && (ox > 0 || oy > 0))
+                        {
+                            a[0] = Math.Min(a[0], b[0]); a[1] = Math.Min(a[1], b[1]);
+                            a[2] = Math.Max(a[2], b[2]); a[3] = Math.Max(a[3], b[3]);
+                            rects.RemoveAt(j);
+                            merged = true;
+                            break;
+                        }
+                    }
+            }
+            return rects;
+        }
+
+        /// <summary>Writes each picture of the composite to NAME/x0_y0_x1_y1.png beside it:
+        /// the file the game takes as a replacement for that picture alone
+        /// (gamedata/load/&lt;folder&gt;/NAME/). Returns how many were written.</summary>
+        private static int WritePieces(byte[] comp, int W, int H, List<Prim> prims, string outPng)
+        {
+            List<int[]> rects = PieceRects(prims, W, H);
+            if (rects.Count == 0) return 0;
+            string name = Path.GetFileNameWithoutExtension(outPng);
+            if (name.EndsWith("_reference", StringComparison.OrdinalIgnoreCase))
+                name = name.Substring(0, name.Length - "_reference".Length);
+            string dir = Path.Combine(Path.GetDirectoryName(outPng) ?? "", name);
+            Directory.CreateDirectory(dir);
+            foreach (int[] r in rects)
+            {
+                int pw = r[2] - r[0] + 1, ph = r[3] - r[1] + 1;
+                var cut = new byte[pw * ph * 4];
+                for (int y = 0; y < ph; y++)
+                    Buffer.BlockCopy(comp, ((r[1] + y) * W + r[0]) * 4, cut, y * pw * 4, pw * 4);
+                using (var bmp = RgbaToBitmap(cut, pw, ph))
+                    bmp.Save(Path.Combine(dir, r[0] + "_" + r[1] + "_" + r[2] + "_" + r[3] + ".png"), ImageFormat.Png);
+            }
+            return rects.Count;
         }
 
         /// <summary>A TIM no model references is a flat 2D/UI sheet: its own decode IS the
