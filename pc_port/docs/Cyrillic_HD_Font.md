@@ -38,6 +38,45 @@ Russian text uses:
 Cells 108, 111 and 117 are drawn by other cells instead, so leave them as they
 are.
 
+## Using a TrueType font instead
+
+Put a font at:
+
+    gamedata/font/russian.ttf
+
+and the game draws the Russian letters from it, with no image to paint. It is
+read once at start-up. If `FONT16_RU.png` is also installed, the image wins and
+the font file is ignored.
+
+- **Format**: a plain TrueType font (`.ttf`, quadratic outlines). An OpenType
+  font with TrueType outlines works under the same name. Fonts with CFF
+  outlines (most `.otf` files) and variable fonts are not the target: export a
+  static `.ttf`.
+- **Characters it needs**: the Russian alphabet in both cases, including Ё, ё,
+  Й and й as their own characters (U+0401, U+0451, U+0410 to U+044F); the Latin
+  lowercase a to z; the digits; and `' ( ) = + , - . / : ; < > ? ! &`, plus the
+  curly quotes and the long dash if the font has them (U+201C, U+201D, U+2019,
+  U+2014). The font must have the capital Н (U+041D), which sets the size. A
+  character the font lacks keeps the game's own pixel letter.
+- **Size**: each letter sits in a cell 12 wide by 16 tall. The capital Н is
+  scaled to 12 of those 16 rows, and descenders get the next 3 and a half.
+  Design the capitals at one height and keep descenders (р, у, ф, щ, ц, д)
+  shorter than about 30% of the capital height, and nothing is distorted.
+- **What gets pressed to fit**: a letter taller than a capital (Ё and Й with
+  their marks) is squeezed down to capital height, and a letter wider than 11
+  of the 12 columns (often Ж, Ш, Щ, Ю, Ы, М) is squeezed narrower. To avoid
+  both, draw the marks of Ё and Й low and keep the widest letters within about
+  92% of the capital height in width.
+- **Spacing** comes from the font's own advance widths, not from the native
+  font. Kerning pairs are not used.
+- **Look**: the game adds its own top-to-bottom shading and the one-pixel drop
+  shadow, as on the native letters, so the font itself should be plain
+  outlines with no effects.
+- **Ё and ё** are drawn as real letters with a font installed. Without one the
+  game writes them as Е and е, because the native font has no cells for them.
+- It applies to the Russian language pack on every version of the game. A disc
+  that is itself a Russian fan translation keeps its own font.
+
 ## Notes
 
 - With an HD Cyrillic font installed, the Menus filter smooths Russian text the

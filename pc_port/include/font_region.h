@@ -129,9 +129,14 @@ int  Font_HiresGridLive(void);
  * pack can stand in for any of them. */
 int  Font_RussianLayoutActive(void);
 
-/* gamedata/load/1ST/FONT16_RU.png decoded (loaded once, owned here), or NULL
- * when none is installed or it is not PAL-grid shaped. */
+/* The Cyrillic HD font (loaded once, owned here): gamedata/load/1ST/FONT16_RU.png,
+ * or else gamedata/font/russian.ttf drawn into the same grid. NULL when there
+ * is neither. */
 const unsigned char* Font_RuHiresImage(int* outW, int* outH);
+
+/* The Cyrillic font in use is drawn from russian.ttf, which also gives the
+ * layout cells for the two letters the atlas lacks: 0x85 and 0x93. */
+int  Font_RuTtfLive(void);
 
 /* What a hi-res font pack was cut for, from its pixel size alone. */
 #define FONT_PACK_SHAPE_UNKNOWN 0

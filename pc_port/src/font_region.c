@@ -8,6 +8,7 @@
 #include "pc_title_style.h"
 
 #include <string.h> /* memcpy */
+#include "stb_truetype.h"
 
 #include "game.h"
 #include "bodyprog/bodyprog.h"           /* g_Font16AtlasImg */
@@ -72,7 +73,8 @@ static const unsigned char s_GlyphWidths_EUR_PL[126] = {
 static const s_FontLayout s_FontLayout_USA    = { 84,  240, 1, 0x10, 0x7FD3, 30, s_GlyphWidths_USA };
 static const s_FontLayout s_FontLayout_EUR    = { 120, 128, 6, 0x0C, 0x3FF3, 31, s_GlyphWidths_EUR };
 static const s_FontLayout s_FontLayout_EUR_PL = { 126, 128, 6, 0x0C, 0x3FF3, 31, s_GlyphWidths_EUR_PL };
-static const s_FontLayout s_FontLayout_EUR_RU = { 126, 128, 6, 0x0C, 0x3FF3, 31, FONT_RU_WIDTHS };
+/* Not const: a TrueType face brings its own letter spacing (Font_RuTtfLive). */
+static s_FontLayout       s_FontLayout_EUR_RU = { 126, 128, 6, 0x0C, 0x3FF3, 31, FONT_RU_WIDTHS };
 
 const s_FontLayout* g_FontLayout = &s_FontLayout_USA;
 
@@ -86,6 +88,7 @@ static int s_PolishLayoutActive;
  * the base capital, the way retail builds A-acute and E-acute. */
 static int s_PtLayoutActive;
 static int s_RussianLayoutActive;
+static unsigned char s_RuTtfWidths[126];
 
 /* The PAL cell grid on a disc that does not carry it.
  *
@@ -844,8 +847,9 @@ void Font_UseRussianLayout(void)
      * was corrupt on a US disc whether or not a font pack was installed. */
     if (g_FontLayout == &s_FontLayout_EUR)
     {
-        g_FontLayout          = &s_FontLayout_EUR_RU;
-        s_RussianLayoutActive = 1;
+        s_FontLayout_EUR_RU.glyphWidths = Font_RuTtfLive() ? s_RuTtfWidths : FONT_RU_WIDTHS;
+        g_FontLayout                    = &s_FontLayout_EUR_RU;
+        s_RussianLayoutActive           = 1;
     }
 }
 
@@ -1562,6 +1566,237 @@ int Font_IsTextGlyphPrim(int tpage, int clut)
            !(s_RussianLayoutActive && Font_RuHiresImage(NULL, NULL) != NULL);
 }
 
+/* A TrueType face in place of the Cyrillic atlas: gamedata/font/russian.ttf,
+ * drawn into the same 21x6 grid FONT16_RU.png uses, so everything downstream
+ * treats it as that image. The face also supplies the letter spacing, and two
+ * cells no text reaches (94 and 108) take the letters the atlas never had. */
+#define RU_TTF_PATH       "gamedata/font/russian.ttf"
+#define RU_TTF_SCALE      8
+#define RU_TTF_CAP_ROWS   12 /* the atlas's capitals: rows 0-11, baseline under them */
+#define RU_TTF_INK_COLS   11 /* a cell less the column its shadow falls in */
+#define RU_TTF_DESC_ROWS  3.5f
+#define RU_CELL_YO_UPPER  94
+#define RU_CELL_YO_LOWER  108
+
+static int           s_RuTtfLive;
+
+/* The character a cell draws, and a plainer one for a face without it. 0 = the
+ * cell keeps the atlas's own art (the star, the space, cells nothing reads). */
+static unsigned int FontRuTtfCodepoint(int cell, unsigned int* alt)
+{
+    static const unsigned short lower[31] = {
+        0x430, 0x431, 0x432, 0x433, 0x434, 0x436, 0x437, 0x438, 0x439, 0x43A, 0x43B,
+        0x43C, 0x43D, 0x451, 0x43F, 0x440, 0,     0x442, 0x443, 0x444, 0x445, 0x446,
+        0,     0x448, 0x449, 0x44A, 0x44B, 0,     0x44D, 0x44E, 0x44F
+    };
+
+    *alt = 0;
+    if (cell >= 95)
+        return lower[cell - 95];
+    if (cell == RU_CELL_YO_UPPER)
+        return 0x401;
+    if (cell == 93)
+        return 0x44C;
+    if (cell == 92)
+        return 0x447;
+    if (cell == 91)
+        return 0;
+    if (cell == 90)
+        return 0x42D;
+    if (cell >= 84)
+        return 0x42Au + (unsigned int)(cell - 84);
+    if (cell >= 58)
+        return (unsigned int)('a' + cell - 58);
+    switch (cell)
+    {
+        /* The game's own stand-ins: these bytes draw other marks. */
+        case 3:  return '=';
+        case 22: *alt = '-';  return 0x2014;
+        case 25: return 0;
+        case 52: *alt = '"';  return 0x201C;
+        case 53: return '!';
+        case 54: *alt = '"';  return 0x201D;
+        case 55: return '&';
+        case 56: return 0;
+        case 57: *alt = 0x27; return 0x2019;
+        default: break;
+    }
+    if (cell >= 26 && cell <= 51)
+        return 0x410u + (unsigned int)(cell - 26);
+    return (unsigned int)(cell + GLYPH_TABLE_ASCII_OFFSET);
+}
+
+/* The atlas's own shading: lightest across the middle of a capital, darker
+ * toward its top and foot, over a near-black shadow one pixel down and right. */
+static int FontRuTtfShade(float row)
+{
+    float d = row - 5.5f;
+    int   v;
+
+    if (d < 0.0f)
+        d = -d;
+    v = 256 - (int)(d * 17.0f);
+    return v > 248 ? 248 : (v < 120 ? 120 : v);
+}
+
+static unsigned char* FontRuBuildFromTtf(int* outW, int* outH)
+{
+    const int      S = RU_TTF_SCALE;
+    const int      W = FONT_PAGE_PX * S, H = CELL_H * 6 * S;
+    const int      cw = CELL_W * S, ch = CELL_H * S;
+    unsigned int   size = 0;
+    unsigned char* ttf;
+    unsigned char* rgba;
+    unsigned char* cov;
+    stbtt_fontinfo font;
+    float          scale;
+    int            cell, x, y, x0, y0, x1, y1, drawn = 0;
+    FILE*          probe = fopen(RU_TTF_PATH, "rb");
+
+    if (probe == NULL)
+        return NULL;
+    fclose(probe);
+    ttf = FontReadFile(RU_TTF_PATH, &size, 32L << 20);
+    if (ttf == NULL)
+        return NULL;
+    if (!stbtt_InitFont(&font, ttf, stbtt_GetFontOffsetForIndex(ttf, 0)) ||
+        stbtt_FindGlyphIndex(&font, 0x41D) == 0 ||
+        !stbtt_GetCodepointBox(&font, 0x41D, &x0, &y0, &x1, &y1) || y1 <= 0)
+    {
+        SH_WARN("[FONT] %s is not a TrueType face with Cyrillic letters - ignored", RU_TTF_PATH);
+        free(ttf);
+        return NULL;
+    }
+    scale = (float)(RU_TTF_CAP_ROWS * S) / (float)y1;
+
+    rgba = (unsigned char*)calloc((size_t)W * (size_t)H, 4);
+    cov  = (unsigned char*)malloc((size_t)cw * (size_t)ch);
+    if (rgba == NULL || cov == NULL)
+    {
+        free(rgba);
+        free(cov);
+        free(ttf);
+        return NULL;
+    }
+
+    for (cell = 0; cell < 126; cell++)
+    {
+        const int    ox = (cell % ATLAS_COLS) * cw, oy = (cell / ATLAS_COLS) * ch;
+        unsigned int alt = 0;
+        unsigned int cp  = FontRuTtfCodepoint(cell, &alt);
+        int          glyph = (cp != 0) ? stbtt_FindGlyphIndex(&font, (int)cp) : 0;
+
+        if (glyph == 0 && alt != 0)
+            glyph = stbtt_FindGlyphIndex(&font, (int)alt);
+        s_RuTtfWidths[cell] = FONT_RU_WIDTHS[cell];
+
+        if (glyph == 0)
+        {
+            /* The atlas's own cell, enlarged. Its palette is a grey ramp. */
+            const unsigned char* src = FONT_RU_ATLAS[cell];
+
+            for (y = 0; y < ch; y++)
+            {
+                for (x = 0; x < cw; x++)
+                {
+                    const int      sx = x / S, sy = y / S;
+                    const int      v  = (src[sy * (CELL_W / 2) + sx / 2] >> ((sx & 1) * 4)) & 0xF;
+                    unsigned char* o  = &rgba[((size_t)(oy + y) * W + ox + x) * 4];
+
+                    if (v != 0)
+                    {
+                        o[0] = o[1] = o[2] = (unsigned char)(v == 1 ? 16 : v * 16 + 8);
+                        o[3] = 255;
+                    }
+                }
+            }
+            continue;
+        }
+
+        {
+            float sx = scale, sy = scale;
+            int   adv = 0, lsb = 0, left, gw, gh, top;
+            float inkW, asc, desc;
+
+            stbtt_GetGlyphHMetrics(&font, glyph, &adv, &lsb);
+            if (!stbtt_GetGlyphBox(&font, glyph, &x0, &y0, &x1, &y1))
+            {
+                /* No outline: a blank that still advances. */
+                adv = (int)((float)adv * scale / (float)S + 0.5f);
+                s_RuTtfWidths[cell] = (unsigned char)(adv < 1 ? 1 : (adv > 14 ? 14 : adv));
+                continue;
+            }
+            /* A letter taller, deeper or wider than its cell is pressed to fit,
+             * as the atlas presses its own breve into the capital's height. */
+            asc  = (float)y1 * scale;
+            desc = (float)(-y0) * scale;
+            if (asc > (float)(RU_TTF_CAP_ROWS * S))
+                sy = scale * (float)(RU_TTF_CAP_ROWS * S) / asc;
+            if (desc * sy / scale > RU_TTF_DESC_ROWS * (float)S)
+                sy = scale * (RU_TTF_DESC_ROWS * (float)S) / desc;
+            left = (x0 > 0) ? x0 : 0;
+            inkW = (float)(left + (x1 - x0)) * scale;
+            adv  = (int)((float)adv * scale / (float)S + 0.5f);
+            if (inkW > (float)(RU_TTF_INK_COLS * S))
+            {
+                sx  = scale * (float)(RU_TTF_INK_COLS * S) / inkW;
+                adv = CELL_W;
+            }
+            s_RuTtfWidths[cell] = (unsigned char)(adv < 1 ? 1 : (adv > 14 ? 14 : adv));
+
+            memset(cov, 0, (size_t)cw * (size_t)ch);
+            stbtt_GetGlyphBitmapBox(&font, glyph, sx, sy, &x0, &y0, &x1, &y1);
+            gw   = x1 - x0;
+            gh   = y1 - y0;
+            left = (x0 > 0) ? x0 : 0;
+            top  = RU_TTF_CAP_ROWS * S + y0;
+            if (top < 0)
+                top = 0;
+            if (gw > cw - left)
+                gw = cw - left;
+            if (gh > ch - top)
+                gh = ch - top;
+            if (gw <= 0 || gh <= 0)
+                continue;
+            stbtt_MakeGlyphBitmap(&font, &cov[top * cw + left], gw, gh, cw, sx, sy, glyph);
+
+            for (y = 0; y < ch; y++)
+            {
+                const int shade = FontRuTtfShade(((float)y + 0.5f) / (float)S - 0.5f);
+
+                for (x = 0; x < cw; x++)
+                {
+                    const int      fa = cov[y * cw + x];
+                    const int      sa = (x >= S && y >= S) ? cov[(y - S) * cw + (x - S)] : 0;
+                    const int      a  = fa + (sa * (255 - fa)) / 255;
+                    unsigned char* o  = &rgba[((size_t)(oy + y) * W + ox + x) * 4];
+
+                    if (a > 0)
+                    {
+                        o[0] = o[1] = o[2] = (unsigned char)((shade * fa + 16 * (a - fa)) / a);
+                        o[3] = (unsigned char)a;
+                    }
+                }
+            }
+            drawn++;
+        }
+    }
+
+    free(cov);
+    free(ttf);
+    s_RuTtfLive = 1;
+    SH_LOG("[FONT] Cyrillic font drawn from %s: %d letters at %dx (%dx%d)", RU_TTF_PATH, drawn, S, W, H);
+    *outW = W;
+    *outH = H;
+    return rgba;
+}
+
+int Font_RuTtfLive(void)
+{
+    Font_RuHiresImage(NULL, NULL);
+    return s_RuTtfLive;
+}
+
 const unsigned char* Font_RuHiresImage(int* outW, int* outH)
 {
     if (!s_HiresRuHdProbed)
@@ -1605,6 +1840,9 @@ const unsigned char* Font_RuHiresImage(int* outW, int* outH)
             }
         }
         free(buf);
+        /* A drawn font installed by the user wins over the face. */
+        if (s_HiresRuHd == NULL)
+            s_HiresRuHd = FontRuBuildFromTtf(&s_HiresRuHdW, &s_HiresRuHdH);
     }
     if (outW) *outW = s_HiresRuHdW;
     if (outH) *outH = s_HiresRuHdH;
@@ -1775,7 +2013,8 @@ void Font_HiresGridSync(void)
             s_HiresGridRegistered = 1;
             s_HiresGridHash       = hash;
             SH_LOG("[FONT] PAL grid backed by a pinned %dx%d override from %s",
-                   w, h, !fromHd ? EUR_ATLAS_PATH : s_RussianLayoutActive ? HD_FONT_RU_PATH : HD_FONT_PATH);
+                   w, h, !fromHd ? EUR_ATLAS_PATH : !s_RussianLayoutActive ? HD_FONT_PATH :
+                   s_RuTtfLive ? RU_TTF_PATH : HD_FONT_RU_PATH);
             return;
         }
     }
