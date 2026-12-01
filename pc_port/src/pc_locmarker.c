@@ -526,6 +526,7 @@ static void TexTool_Save(void)
     if (s_selSlot >= 0)
     {
         char           tim[24], folder[16], base[256];
+        char           composite[256] = "";
         const char*    kept = TexPackLazy_SlotName(s_selSlot);
         int            w = 0, h = 0, dw = 0, dh = 0, nW = 0, nH = 0, wrote = 0;
         unsigned char* native;
@@ -559,6 +560,57 @@ static void TexTool_Save(void)
             snprintf(path, sizeof(path), "%s.png", base);
             wrote += TexTool_WritePng(path, drawn, dw, dh);
         }
+        /* The composite: every texel in the palette the game draws it with,
+         * which is the one file a texture pack or a loose replacement wants
+         * (NAME_reference.png). Texels no loaded polygon draws take row 0. */
+        if (native != NULL)
+        {
+            unsigned char* map = (unsigned char*)calloc((size_t)w * (size_t)h, 1);
+            int            row, used = 0, i;
+
+            if (map != NULL && Pc_Rt_TextureRowMap(s_selSlot, map, w, h) > 0)
+            {
+                unsigned char* comp = TexPackLazy_NativeRowRGBA(s_selSlot, 0, &dw, &dh);
+
+                for (row = 1; comp != NULL && row < HIRES_POOL_MAX_ROWS; row++)
+                {
+                    int            rw = 0, rh = 0, any = 0;
+                    unsigned char* rowPx;
+
+                    for (i = 0; i < w * h && !any; i++)
+                        any = (map[i] == row + 1);
+                    if (!any)
+                        continue;
+                    rowPx = TexPackLazy_NativeRowRGBA(s_selSlot, row, &rw, &rh);
+                    if (rowPx != NULL && rw == w && rh == h && dw == w && dh == h)
+                    {
+                        for (i = 0; i < w * h; i++)
+                        {
+                            if (map[i] == row + 1)
+                                memcpy(&comp[i * 4], &rowPx[i * 4], 4);
+                        }
+                        used++;
+                    }
+                    free(rowPx);
+                }
+                if (comp != NULL)
+                {
+                    char stem[24];
+                    char* dot;
+
+                    snprintf(stem, sizeof(stem), "%s", tim);
+                    dot = strrchr(stem, '.');
+                    if (dot != NULL)
+                        *dot = '\0';
+                    snprintf(composite, sizeof(composite), "gamedata/texturetool/%s/%s_reference.png", folder, stem);
+                    if (!TexTool_WritePng(composite, comp, w, h))
+                        composite[0] = '\0';
+                    free(comp);
+                }
+                (void)used;
+            }
+            free(map);
+        }
         free(native);
         free(drawn);
         if (wrote == 0)
@@ -582,9 +634,11 @@ static void TexTool_Save(void)
                 fprintf(f, "%s, palette row %d, %dx%d texels.\n", tim, s_selSlotRow, nW, nH);
                 fprintf(f, "The file is a page that can hold several pictures; each line below is one that was\n");
                 fprintf(f, "clicked, as its texel rectangle (left,top,right,bottom) at the size above.\n");
-                fprintf(f, "To replace it, put the edited .png in gamedata/load/%s/ under the same name. It may be\n", folder);
-                fprintf(f, "any size, the rectangles scale with it. Maps go beside it as %s.p%02d_n.png (normal)\n", tim, s_selSlotRow);
-                fprintf(f, "and %s.p%02d_orm.png (occlusion, roughness, metal).\n\n", tim, s_selSlotRow);
+                fprintf(f, "The _reference.png beside this note is the composite: the whole page with every picture\n");
+                fprintf(f, "in the palette the game draws it with. Edit that one and put it in gamedata/load/%s/\n", folder);
+                fprintf(f, "under the same name; it may be any size, the rectangles scale with it. Its maps go beside\n");
+                fprintf(f, "it as ..._reference_n.png (normal) and ..._reference_orm.png (occlusion, roughness, metal).\n");
+                fprintf(f, "The .pNN.png files are single palette rows, for replacing one palette alone.\n\n");
             }
         }
         if (f != NULL)
@@ -597,7 +651,11 @@ static void TexTool_Save(void)
             fclose(f);
         }
         SH_DBG_ECHO("[TEXTOOL] saved %s.png%s", base, native == NULL ? " (as drawn: the disc art of this texture is not kept)" : "");
-        TexTool_Toast("saved %s.png", base);
+        if (composite[0] != '\0')
+            SH_DBG_ECHO("[TEXTOOL] saved the composite %s", composite);
+        if (composite[0] == '\0')
+            snprintf(composite, sizeof(composite), "%s.png", base);
+        TexTool_Toast("saved %s", composite);
         return;
     }
 

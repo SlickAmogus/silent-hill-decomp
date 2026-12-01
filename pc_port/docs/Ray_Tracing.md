@@ -187,7 +187,7 @@ ignored while the tool is up.
 
 | Key | What it does |
 |-----|--------------|
-| U | Saves the texture under `gamedata/texturetool/`, in the folder the disc keeps it in (`BG/HP1F012.TIM.p00.png`). It is the original art, named as a loose replacement is, so an edited copy goes straight into `gamedata/load/`. If a replacement is being drawn it is saved beside it as `.replacement.png`. A `.txt` beside it lists the rectangle of each picture you saved from that file. |
+| U | Saves the texture under `gamedata/texturetool/`, in the folder the disc keeps it in. The file to edit is the composite, `BG/HP1F012_reference.png`: the whole page with every picture in the palette the game draws it with. Put an edited copy in `gamedata/load/` under the same name. The single palette row (`HP1F012.TIM.p00.png`) is saved too, and a `.txt` listing the rectangle of each picture you saved from that file. If a replacement is being drawn it is saved as `.replacement.png`. |
 | I | Copies the selected picture. |
 | P | Pastes the copied picture over the selected one. |
 | O | Shows the original in place of a replacement. Press again to put it back. |

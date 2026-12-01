@@ -32,6 +32,8 @@ void Pc_LocMarker_Set(int on);
 void Pc_LocMarker_Frame(void);
 /* 1 while the marker wants the pointer free (it is on and the right button is up). */
 int  Pc_LocMarker_WantsCursor(void);
+/* Which palette row draws each texel of a pool texture, from the loaded world. */
+int  Pc_Rt_TextureRowMap(int slot, unsigned char* map, int w, int h);
 
 #ifdef __cplusplus
 }

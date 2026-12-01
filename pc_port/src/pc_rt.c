@@ -646,6 +646,114 @@ static void Rt_ForEachWorldModel(Rt_ModelFn fn, void* user)
     }
 }
 
+/* ---- Texture tool: which palette row draws which texel ------------------- */
+
+typedef struct
+{
+    int            slot, w, h;
+    unsigned char* map; /* row + 1 per texel, 0 = no polygon draws it */
+    int            hits;
+} s_RtRowMap;
+
+static void Rt_RowMapTri(s_RtRowMap* rm, const int* u, const int* v, int row)
+{
+    int minU = u[0], maxU = u[0], minV = v[0], maxV = v[0], x, y, k;
+    const long area = (long)(u[1] - u[0]) * (v[2] - v[0]) - (long)(u[2] - u[0]) * (v[1] - v[0]);
+
+    for (k = 1; k < 3; k++)
+    {
+        if (u[k] < minU) minU = u[k];
+        if (u[k] > maxU) maxU = u[k];
+        if (v[k] < minV) minV = v[k];
+        if (v[k] > maxV) maxV = v[k];
+    }
+    if (maxU >= rm->w) maxU = rm->w - 1;
+    if (maxV >= rm->h) maxV = rm->h - 1;
+    for (y = minV; y <= maxV; y++)
+    {
+        for (x = minU; x <= maxU; x++)
+        {
+            /* Texel centres at twice the scale, with a texel of slack: the
+             * last texel a polygon reaches sits on its edge. */
+            const long px = 2L * x + 1, py = 2L * y + 1;
+            long       e[3];
+            int        in = 1;
+
+            for (k = 0; k < 3 && area != 0; k++)
+            {
+                const int a = k, b = (k + 1) % 3;
+
+                e[k] = (2L * u[b] - 2L * u[a]) * (py - 2L * v[a]) - (2L * v[b] - 2L * v[a]) * (px - 2L * u[a]);
+                if (area < 0) e[k] = -e[k];
+                if (e[k] < -2L * (labs((long)u[b] - u[a]) + labs((long)v[b] - v[a]) + 1))
+                    in = 0;
+            }
+            if (in)
+                rm->map[y * rm->w + x] = (unsigned char)(row + 1);
+        }
+    }
+}
+
+static void Rt_RowMapVisit(const s_ModelHeader* modelHdr, const MATRIX* mat, void* user)
+{
+    s_RtRowMap*   rm = (s_RtRowMap*)user;
+    s_MeshHeader* mesh;
+
+    (void)mat;
+    if (modelHdr == NULL || modelHdr->meshHdrs == NULL)
+    {
+        return;
+    }
+    for (mesh = modelHdr->meshHdrs; mesh < &modelHdr->meshHdrs[modelHdr->meshCount]; mesh++)
+    {
+        const s_Primitive* prim;
+
+        if (mesh->primitives == NULL)
+        {
+            continue;
+        }
+        for (prim = mesh->primitives; prim < &mesh->primitives[mesh->primitiveCount]; prim++)
+        {
+            const unsigned short* uvw[4] = { &prim->field_0, &prim->field_4, &prim->field_8, &prim->field_A };
+            const int             q = (((int)prim->field_2 >> 6) & 0x3FF) - HIRES_POOL_CLUT_ROW_BASE;
+            int                   u[4], v[4], k;
+
+            if (!(prim->field_2 & 0x8000) || q < 0 ||
+                (q / HIRES_POOL_MAX_ROWS) * 64 + ((int)prim->field_2 & 0x3F) != rm->slot)
+            {
+                continue;
+            }
+            for (k = 0; k < 4; k++)
+            {
+                u[k] = *uvw[k] & 0xFF;
+                v[k] = *uvw[k] >> 8;
+            }
+            Rt_RowMapTri(rm, u, v, q % HIRES_POOL_MAX_ROWS);
+            if (prim->field_C[3] != 0xFF)
+            {
+                Rt_RowMapTri(rm, u + 1, v + 1, q % HIRES_POOL_MAX_ROWS);
+            }
+            rm->hits++;
+        }
+    }
+}
+
+/* For the texture tool's composite: fills map (w*h, zeroed by the caller) with
+ * row + 1 for each texel a loaded world polygon draws from pool slot `slot`.
+ * Returns how many polygons it found. */
+int Pc_Rt_TextureRowMap(int slot, unsigned char* map, int w, int h)
+{
+    s_RtRowMap rm;
+
+    rm.slot = slot;
+    rm.w    = w;
+    rm.h    = h;
+    rm.map  = map;
+    rm.hits = 0;
+    Rt_ForEachWorldModel(Rt_RowMapVisit, &rm);
+    return rm.hits;
+}
+
 static void Rt_WorldDrop(void)
 {
     if (s_worldSent)
