@@ -1810,7 +1810,8 @@ void DebugCamera_Update(void)
     {
         static int prevL = 0;
         int curL = g_sdlKeyboardState[SDL_SCANCODE_L];
-        if (curL && !prevL) {
+        extern int g_PcLocationMarker; /* the texture tool logs with L */
+        if (curL && !prevL && !g_PcLocationMarker) {
             if (g_PcFpsCam && !g_DebugCamEnabled) {
                 SH_DBG_ECHO("[FPSCAM] g_PcFpsOffset = { %d, %d, %d }  (baseline; paste to bake)",
                             (int)g_PcFpsOffset.vx, (int)g_PcFpsOffset.vy, (int)g_PcFpsOffset.vz);

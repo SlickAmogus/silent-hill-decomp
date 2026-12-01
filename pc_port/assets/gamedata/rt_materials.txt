@@ -9,19 +9,19 @@
 # roughness, 0 to 1 (optional): 0 is sharp, 1 the widest blur. Left out, a
 # mirror is sharp and anything weaker is slightly soft.
 #
-# Find a surface's name with the console command "locationmarker": click the
-# surface and read the panel, or the [LOCMARK] block in the log.
+# Find a surface's name with the console command "texturetool": click the
+# surface and read the panel (L writes it to the log).
 #
 # A texture file is a whole page that can hold several pictures, each with its
 # own palette row: the name alone covers all of them. To narrow it, put the
 # row after a slash, and a texel rectangle after an @ to narrow it further.
-# The marker shows the exact line for the picture clicked:
+# The tool shows the exact line for the picture clicked:
 #   DRU05F 0.4                     every picture in the file
 #   DRU05F/0 0.4                   palette row 0 only
 #   DRU05F/0@63,64,126,127 0.4     that row, and only that rectangle of it
 #
 # A surface that is not one of the map's own textures (a prop or object with
-# its own) has no name. The marker prints a line for it to paste here instead:
+# its own) has no name. The tool shows a line for it to paste here instead:
 #   clut <map> <clut word> <strength> [roughness]
 #
 # "rtmaterials" in the console re-reads this file while the game runs.

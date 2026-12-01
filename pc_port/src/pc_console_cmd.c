@@ -568,7 +568,7 @@ static const char* const HELP_LINES[] = {
     " infammo [0|1]  fire without spending ammo (no reloads)",
     " notarget [0|1]  enemies ignore Harry",
     " freecam [0|1]  free camera (mouse look, WASD, Space/C)",
-    " locationmarker free camera + pointer: click logs the surface",
+    " texturetool    free camera + pointer: click a texture, then U/I/O/P/L",
     " rtreflections [0|1]  ray-traced reflections (rtmaterials)",
     " rtao [0|1 | strength rays radius]  ray-traced ambient occlusion",
     " rthalf [0|1]         ray tracing at half size (faster)",
@@ -1849,14 +1849,14 @@ void Pc_ConsoleExec(const char* line)
         Pc_FreeCam_Set(on);
         cprintf("free camera %s%s", g_DebugCamEnabled ? "ON" : "OFF",
                 g_DebugCamEnabled ? " - mouse look, WASD, Space/C, Shift fast" : "");
-    } else if (strcmp(cmd, "LOCATIONMARKER") == 0) {
-        /* Free camera with a mouse pointer; a left click logs the surface
-         * under it ([LOCMARK] block in the log). */
+    } else if (strcmp(cmd, "TEXTURETOOL") == 0 || strcmp(cmd, "LOCATIONMARKER") == 0) {
+        /* Free camera with a mouse pointer; a left click selects the texture
+         * of the surface under it. The old name still works. */
         extern int  g_PcLocationMarker;
         extern void Pc_LocMarker_Set(int on);
         Pc_LocMarker_Set((arg[0] == '1') ? 1 : (arg[0] == '0') ? 0 : !g_PcLocationMarker);
-        cprintf("location marker %s%s", g_PcLocationMarker ? "ON" : "OFF",
-                g_PcLocationMarker ? " - close the console, left click logs, hold right mouse to look" : "");
+        cprintf("texture tool %s%s", g_PcLocationMarker ? "ON" : "OFF",
+                g_PcLocationMarker ? " - close the console, left click selects, hold right mouse to look" : "");
     } else if (strcmp(cmd, "RTREFLECTIONS") == 0) {
         extern int g_PsyX_UseRtReflections;
         extern const char* GR_RtShadowStatus(void);

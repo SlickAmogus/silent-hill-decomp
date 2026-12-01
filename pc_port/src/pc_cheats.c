@@ -290,8 +290,8 @@ static const CheatRow s_debug[] = {
     { "FPS Display",          CH_FPS,     NULL, NULL },
     { "Log Harry position",   CH_ACTION,  NULL, act_log_position },
     { "Log camera shot",      CH_ACTION,  NULL, act_log_camera },
-    /* Free camera with a pointer: a click logs the surface under it. */
-    { "Location marker",      CH_ACTION,  NULL, act_location_marker },
+    /* Free camera with a pointer: a click selects the texture under it. */
+    { "Texture tool",         CH_ACTION,  NULL, act_location_marker },
     { "Kill Harry",           CH_ACTION,  NULL, act_kill_harry },
 };
 

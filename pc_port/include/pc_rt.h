@@ -25,7 +25,7 @@ void Pc_Rt_FrameUpdate(void);
 /* outRow: the palette row of the texture file the prim draws with. */
 int  Pc_Rt_TextureName(int pageWord, int clutWord, int u, int v, char out[9], int* outRow);
 
-/* Location marker: free camera with a mouse pointer; a left click logs what is
+/* Texture tool: free camera with a mouse pointer; a left click selects what is
  * under it. Hold the right mouse button to look around. */
 extern int g_PcLocationMarker;
 void Pc_LocMarker_Set(int on);

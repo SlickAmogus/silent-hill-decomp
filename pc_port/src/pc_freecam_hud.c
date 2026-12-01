@@ -184,7 +184,7 @@ void Pc_FreeCamHud_Preload(void)
     SH_DBG("[FREECAMHUD] no usable font - controls panel disabled");
 }
 
-#define FCH_ROWS 9
+#define FCH_ROWS 16
 
 /* Rows are "key\tdescription"; the key column is right-aligned so the
  * descriptions line up. White glyphs, dark outline, straight alpha. */
@@ -594,7 +594,7 @@ void Pc_LocMarkHud_Draw(void)
     key = Pc_LocMarker_Hud(&name, rows, FCH_ROWS, &rgba, &imgW, &imgH);
     if (key == 0 || g_PcQuickOptionsActive || !s_fontOk || g_GameWork.gameState != GameState_InGame)
         return;
-    count = key & 15;
+    count = key & 31;
 
     glGetIntegerv(GL_VIEWPORT, vp);
     if (vp[2] <= 0 || vp[3] <= 0)

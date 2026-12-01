@@ -1724,6 +1724,179 @@ int HiresOverride_PoolSlotRegisterRGBAKeyed(int slotId, int row,
     return 0;
 }
 
+/* ---- Texture tool swaps (pc_locmarker.c) ----------------------------------
+ * A pool row the texture tool draws from a texture of its own: the disc art
+ * in place of a replacement, or a picture pasted over it. Named by the TIM it
+ * was made for, since a slot is handed to another TIM when the map changes:
+ * HiresOverride_ToolSwapRebind follows the name. Nothing here runs while the
+ * table is empty. */
+#define TOOL_SWAP_MAX 64
+typedef struct {
+    int      slot, row; /* slot -1: its TIM is not loaded now */
+    GLuint   tex;
+    int      w, h;
+    unsigned serial;
+    unsigned gen;       /* the row's upload count when swapped: all that tells a nameless row is still the same art */
+    char     name[16];
+} ToolSwap;
+static ToolSwap g_toolSwaps[TOOL_SWAP_MAX];
+static int      g_toolSwapCount = 0;
+static unsigned g_toolSwapSerial = 0;
+
+static const ToolSwap* tool_swap_find(int slotId, int row)
+{
+    int i;
+
+    for (i = 0; i < g_toolSwapCount; i++)
+    {
+        if (g_toolSwaps[i].slot == slotId && g_toolSwaps[i].row == row)
+            return &g_toolSwaps[i];
+    }
+    return NULL;
+}
+
+int HiresOverride_ToolSwapCount(void) { return g_toolSwapCount; }
+
+int HiresOverride_ToolSwapActive(int slotId, int row)
+{
+    return tool_swap_find(slotId, row) != NULL;
+}
+
+/* row -1 with slotId -1: every swap. */
+void HiresOverride_ToolSwapClear(int slotId, int row)
+{
+    int i;
+
+    for (i = g_toolSwapCount - 1; i >= 0; i--)
+    {
+        if ((slotId < 0 && row < 0) || (g_toolSwaps[i].slot == slotId && g_toolSwaps[i].row == row))
+        {
+            hires_delete_tex(&g_toolSwaps[i].tex);
+            g_toolSwaps[i] = g_toolSwaps[--g_toolSwapCount];
+        }
+    }
+}
+
+int HiresOverride_ToolSwapSet(int slotId, int row, const unsigned char* rgba, int w, int h)
+{
+    ToolSwap* e = (ToolSwap*)tool_swap_find(slotId, row);
+    GLuint    tex = 0;
+
+    if (slotId < 0 || slotId >= HIRES_POOL_SLOT_MAX || row < 0 || row >= HIRES_POOL_MAX_ROWS)
+        return -1;
+    if (e == NULL && g_toolSwapCount >= TOOL_SWAP_MAX)
+        return -1;
+    if (upload_rgba_raw(&tex, rgba, w, h, (w == g_poolSlots[slotId].nativeW && h == g_poolSlots[slotId].nativeH)) != 0)
+        return -1;
+    if (e == NULL)
+    {
+        e = &g_toolSwaps[g_toolSwapCount++];
+        memset(e, 0, sizeof(*e));
+    }
+    else
+    {
+        hires_delete_tex(&e->tex);
+    }
+    e->slot   = slotId;
+    e->row    = row;
+    e->tex    = tex;
+    e->w      = w;
+    e->h      = h;
+    e->serial = ++g_toolSwapSerial;
+    e->gen    = g_poolSlots[slotId].rowGen[row];
+    strncpy(e->name, TexPackLazy_SlotName(slotId), sizeof(e->name) - 1);
+    return 0;
+}
+
+void HiresOverride_ToolSwapRebind(void)
+{
+    int i, slot;
+
+    for (i = g_toolSwapCount - 1; i >= 0; i--)
+    {
+        ToolSwap* e = &g_toolSwaps[i];
+
+        if (e->name[0] == '\0')
+        {
+            if (g_poolSlots[e->slot].rowGen[e->row] != e->gen)
+            {
+                hires_delete_tex(&e->tex);
+                g_toolSwaps[i] = g_toolSwaps[--g_toolSwapCount];
+            }
+            continue;
+        }
+        if (e->slot >= 0 && strcmp(TexPackLazy_SlotName(e->slot), e->name) == 0)
+            continue;
+        e->slot = -1;
+        for (slot = 0; slot < HIRES_POOL_SLOT_MAX; slot++)
+        {
+            if (strcmp(TexPackLazy_SlotName(slot), e->name) == 0)
+            {
+                e->slot = slot;
+                break;
+            }
+        }
+    }
+}
+
+/* The slot and the row a pool clut word is served from, as the lookup picks it. */
+int HiresOverride_PoolSlotFromClut(int clutWord, int* outSlot, int* outRow)
+{
+    const int q = ((clutWord >> 6) & 0x3FF) - HIRES_POOL_CLUT_ROW_BASE;
+    int       slotId, row;
+
+    if (!(clutWord & 0x8000) || q < 0)
+        return 0;
+    slotId = (q / HIRES_POOL_MAX_ROWS) * 64 + (clutWord & 0x3F);
+    row    = q % HIRES_POOL_MAX_ROWS;
+    if (slotId >= HIRES_POOL_SLOT_MAX)
+        return 0;
+    if (g_poolSlots[slotId].glTexture[row] == 0)
+        row = 0;
+    if (g_poolSlots[slotId].glTexture[row] == 0)
+        return 0;
+    *outSlot = slotId;
+    *outRow  = row;
+    return 1;
+}
+
+/* What a pool row is drawn from right now, read back as RGBA for the caller
+ * to free. NULL where the driver cannot read a texture back (GLES). */
+unsigned char* HiresOverride_PoolRowReadRGBA(int slotId, int row, int* outW, int* outH, int* outNativeW, int* outNativeH)
+{
+    const ToolSwap* sw;
+    PoolSlotEntry*  s;
+    unsigned char*  rgba;
+    GLuint          tex;
+    GLint           prev = 0, prevPack = 4, w = 0, h = 0;
+
+    if (slotId < 0 || slotId >= HIRES_POOL_SLOT_MAX || row < 0 || row >= HIRES_POOL_MAX_ROWS)
+        return NULL;
+    s   = &g_poolSlots[slotId];
+    sw  = tool_swap_find(slotId, row);
+    tex = sw ? sw->tex : s->glTexture[row];
+    if (tex == 0 || glad_glGetTexImage == NULL)
+        return NULL;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev);
+    glGetIntegerv(GL_PACK_ALIGNMENT, &prevPack);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &h);
+    rgba = (w > 0 && h > 0) ? (unsigned char*)malloc((size_t)w * (size_t)h * 4) : NULL;
+    if (rgba != NULL)
+    {
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        glPixelStorei(GL_PACK_ALIGNMENT, prevPack);
+    }
+    glBindTexture(GL_TEXTURE_2D, (GLuint)prev);
+    *outW       = w;
+    *outH       = h;
+    *outNativeW = s->nativeW;
+    *outNativeH = s->nativeH;
+    return rgba;
+}
+
 int HiresOverride_PoolSlotPeek(int clutWord, unsigned* outGlTexture, int* outNativeW, int* outNativeH,
                                unsigned* outStamp)
 {
@@ -1754,6 +1927,16 @@ int HiresOverride_PoolSlotPeek(int clutWord, unsigned* outGlTexture, int* outNat
     *outNativeW   = s->nativeW;
     *outNativeH   = s->nativeH;
     *outStamp     = s->rowGen[row];
+    if (g_toolSwapCount > 0)
+    {
+        const ToolSwap* sw = tool_swap_find(slotId, row);
+
+        if (sw != NULL)
+        {
+            *outGlTexture = (unsigned)sw->tex;
+            *outStamp     = 0x80000000u | sw->serial;
+        }
+    }
     return 1;
 }
 
@@ -2430,6 +2613,18 @@ unsigned int HiresOverride_LookupByTpageClut(int tpage, int clut,
                     if (outOffsetY)      *outOffsetY      = 0;
                     if (outHiresW)       *outHiresW       = s->rowW[useRow];
                     if (outHiresH)       *outHiresH       = s->rowH[useRow];
+                    if (g_toolSwapCount > 0)
+                    {
+                        const ToolSwap* sw = tool_swap_find(slotId, useRow);
+
+                        if (sw != NULL)
+                        {
+                            g_PsxPoolLayerOut = -1;
+                            if (outHiresW) *outHiresW = sw->w;
+                            if (outHiresH) *outHiresH = sw->h;
+                            return (unsigned int)sw->tex;
+                        }
+                    }
                     return (unsigned int)tex;
                 }
             }

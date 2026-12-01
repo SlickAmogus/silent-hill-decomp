@@ -655,6 +655,30 @@ int Pc_LooseImageOverridePath(s32 fileIdx, char* out, size_t outSize)
     return Loose_ResolveWhole(base, out, outSize);
 }
 
+int g_PcTextureToolUsed = 0;
+
+/* The disc folder a TIM lives in ("BG"), by its name, for the texture tool's
+ * saved files to mirror the disc. */
+int Pc_LooseFolderForName(const char* timName, char* outFolder, size_t outFolderSize)
+{
+    s32 i;
+
+    for (i = 0; i < FS_FILE_COUNT; i++)
+    {
+        char name[32];
+
+        Fs_GetFileInfoName(name, &g_FileTable[i]);
+        if (strcmp(name, timName) == 0)
+        {
+            char base[160];
+
+            Loose_BasePathForFile(&g_FileTable[i], 0, base, sizeof(base), outFolder, outFolderSize, name, sizeof(name));
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* The queue's own whole-file read (64MB cap, failures logged), for the same
  * outside-the-queue consumers. Caller frees. */
 unsigned char* Pc_LooseSlurp(const char* path, long* outSize)
@@ -1516,7 +1540,9 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
                  * tim.paddr and tim.caddr point INTO entry->externalData, which the
                  * queue hands to the next file it reads, so the retain COPIES both
                  * blocks rather than holding pointers. */
-                if (!looseRowsApplied && TexPack_HasEntries())
+                /* The texture tool shows and saves the disc art, so once it has
+                 * been opened the art is kept with no pack installed too. */
+                if (!looseRowsApplied && (TexPack_HasEntries() || g_PcTextureToolUsed))
                 {
                     int  clutW = (tim.caddr != NULL && tim.crect != NULL) ? (int)tim.crect->w : 0;
                     int  rows  = (haveClut && tim.crect != NULL) ? (int)clutRect.h : 1;

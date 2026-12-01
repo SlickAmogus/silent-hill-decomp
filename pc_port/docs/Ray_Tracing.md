@@ -147,7 +147,7 @@ A texture file is a whole page that can hold several pictures, each with its own
 palette row, and the name alone covers all of them. In the sewers, `DRU05F` is
 both the symbol on the floor (row 0) and the grating round it. To narrow a line
 to one picture, add the row after a slash, and a texel rectangle after an `@` to
-narrow it further. The location marker shows the exact line for what you click:
+narrow it further. The texture tool shows the exact line for what you click:
 
 ```
 DRU05F 0.4                     every picture in the file
@@ -171,31 +171,49 @@ What a reflection shows:
 - Glowing effects the game adds over the picture, such as the flame of the
   match, as light over what lies behind them.
 
-### Finding a texture's name: the location marker
+### Finding a texture's name: the texture tool
 
-`locationmarker` in the console (or Quick Options, Debug page, "Location
-marker") switches to the free camera with a mouse pointer.
+`texturetool` in the console (or Quick Options, Debug page, "Texture tool")
+switches to the free camera with a mouse pointer. It used to be called the
+location marker, and `locationmarker` still works.
 
-- Left click a surface to log it.
+- Left click a surface to select the texture it is drawn from. A panel in the
+  corner shows the picture, its name and the `rt_materials.txt` line for it.
 - Hold the right mouse button to look around; WASD to fly.
 - Run the command again to leave.
 
-Each click writes a block like this to the log (logging is switched on for
-you):
+With a texture selected, these keys act on it. Anything else bound to them is
+ignored while the tool is up.
+
+| Key | What it does |
+|-----|--------------|
+| U | Saves the texture under `gamedata/texturetool/`, in the folder the disc keeps it in (`BG/HP1F012.TIM.p00.png`). It is the original art, named as a loose replacement is, so an edited copy goes straight into `gamedata/load/`. If a replacement is being drawn it is saved beside it as `.replacement.png`. A `.txt` beside it lists the rectangle of each picture you saved from that file. |
+| I | Copies the selected picture. |
+| P | Pastes the copied picture over the selected one. |
+| O | Shows the original in place of a replacement. Press again to put it back. |
+| L | Writes the surface to the log. |
+| Backspace | Undoes every swap made with P and O. |
+
+A swap stays after you leave the tool, until you undo it or quit the game.
+The original can only be shown or saved for a texture loaded after the tool
+was first opened in that session, unless a texture pack is installed: if the
+tool says the original is not kept, leave the room and come back.
+
+L writes a block like this to the log (logging is switched on for you):
 
 ```
-[LOCMARK] ==================== MARK #1 ====================
-[LOCMARK] #1 map      : map5_s00 (index 29), room 1
-[LOCMARK] #1 texture  : DRG02   <-- the name rt_materials.txt takes
-[LOCMARK] #1             palette row 0 of it; this picture alone:  DRG02/0@0,128,63,191 0.6
-[LOCMARK] #1 page     : x=512 y=0 4-bit, clut word 0x00C0 (x=0 y=3), uv (0,128)-(63,191)
-[LOCMARK] #1 surface  : opaque, vertex colour (56,60,64), reflective now: no
-[LOCMARK] #1 position : world (5888, -905, 13410) = 23.00, -3.54, 52.38 m; q12 (94208, -14487, 214563); 3.05 m from the camera
-[LOCMARK] ================== END MARK #1 ==================
+[TEXTOOL] ==================== MARK #1 ====================
+[TEXTOOL] #1 map      : map5_s00 (index 29), room 1
+[TEXTOOL] #1 texture  : DRG02   <-- the name rt_materials.txt takes
+[TEXTOOL] #1             palette row 0 of it; this picture alone:  DRG02/0@0,128,63,191 0.6
+[TEXTOOL] #1 page     : x=512 y=0 4-bit, clut word 0x00C0 (x=0 y=3), uv (0,128)-(63,191)
+[TEXTOOL] #1 surface  : opaque, vertex colour (56,60,64), reflective now: no
+[TEXTOOL] #1 position : world (5888, -905, 13410) = 23.00, -3.54, 52.38 m; q12 (94208, -14487, 214563); 3.05 m from the camera
+[TEXTOOL] ================== END MARK #1 ==================
 ```
 
 Only textures of the map itself have a name. For anything else with a palette
-(a prop or object with its own texture) the marker prints a ready-made line to
+(a prop or object with its own texture) the texture tool shows a ready-made line to
 paste into the file instead, which names it by map and palette:
 
 ```
