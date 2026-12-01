@@ -1715,8 +1715,9 @@ static unsigned char* FontRuBuildFromTtf(int* outW, int* outH)
 
         {
             float sx = scale, sy = scale;
-            int   adv = 0, lsb = 0, left, gw, gh, top;
-            float inkW, asc, desc;
+            int   adv = 0, lsb = 0, left, gw, gh;
+            float inkW, asc, desc, dk = 1.0f;
+            unsigned char* raw;
 
             stbtt_GetGlyphHMetrics(&font, glyph, &adv, &lsb);
             if (!stbtt_GetGlyphBox(&font, glyph, &x0, &y0, &x1, &y1))
@@ -1732,8 +1733,11 @@ static unsigned char* FontRuBuildFromTtf(int* outW, int* outH)
             desc = (float)(-y0) * scale;
             if (asc > (float)(RU_TTF_CAP_ROWS * S))
                 sy = scale * (float)(RU_TTF_CAP_ROWS * S) / asc;
-            if (desc * sy / scale > RU_TTF_DESC_ROWS * (float)S)
-                sy = scale * (RU_TTF_DESC_ROWS * (float)S) / desc;
+            /* Only the tail is pressed: pressing the whole letter would drop
+             * its top below the letters beside it. */
+            desc = desc * sy / scale;
+            if (desc > RU_TTF_DESC_ROWS * (float)S)
+                dk = (RU_TTF_DESC_ROWS * (float)S) / desc;
             left = (x0 > 0) ? x0 : 0;
             inkW = (float)(left + (x1 - x0)) * scale;
             adv  = (int)((float)adv * scale / (float)S + 0.5f);
@@ -1749,16 +1753,30 @@ static unsigned char* FontRuBuildFromTtf(int* outW, int* outH)
             gw   = x1 - x0;
             gh   = y1 - y0;
             left = (x0 > 0) ? x0 : 0;
-            top  = RU_TTF_CAP_ROWS * S + y0;
-            if (top < 0)
-                top = 0;
             if (gw > cw - left)
                 gw = cw - left;
-            if (gh > ch - top)
-                gh = ch - top;
             if (gw <= 0 || gh <= 0)
                 continue;
-            stbtt_MakeGlyphBitmap(&font, &cov[top * cw + left], gw, gh, cw, sx, sy, glyph);
+            raw = (unsigned char*)calloc((size_t)gw, (size_t)gh);
+            if (raw == NULL)
+                continue;
+            stbtt_MakeGlyphBitmap(&font, raw, gw, gh, gw, sx, sy, glyph);
+            for (y = 0; y < ch; y++)
+            {
+                const int below = y - RU_TTF_CAP_ROWS * S;
+                float     fr    = (below < 0) ? (float)(y - (RU_TTF_CAP_ROWS * S + y0))
+                                              : (float)(-y0) + ((float)below + 0.5f) / dk - 0.5f;
+                int       r0    = (int)fr, r1;
+                float     t     = fr - (float)r0;
+
+                if (fr < 0.0f || r0 >= gh)
+                    continue;
+                r1 = (r0 + 1 < gh) ? r0 + 1 : r0;
+                for (x = 0; x < gw; x++)
+                    cov[y * cw + left + x] =
+                        (unsigned char)((float)raw[r0 * gw + x] * (1.0f - t) + (float)raw[r1 * gw + x] * t + 0.5f);
+            }
+            free(raw);
 
             for (y = 0; y < ch; y++)
             {
