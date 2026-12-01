@@ -8,6 +8,7 @@
 #include "pc_title_style.h"
 
 #include <string.h> /* memcpy */
+#include <math.h>
 #include "stb_truetype.h"
 
 #include "game.h"
@@ -1569,7 +1570,8 @@ int Font_IsTextGlyphPrim(int tpage, int clut)
 /* TrueType faces drawn into the 21x6 grid a hi-res font pack uses, so everything
  * downstream treats the result as that image. The look is the atlas's own, laid
  * over the face's outlines: capitals twelve rows tall on the same baseline, the
- * same row-by-row shading, the same one-pixel shadow.
+ * same shading from the middle of a letter outward, the same small shadow, and
+ * each Latin letter across the columns the atlas's own letter inks.
  *
  * gamedata/font/russian.ttf replaces the Cyrillic atlas and brings its own
  * letter spacing; two cells no text reaches (94 and 108) take the letters that
@@ -1578,10 +1580,12 @@ int Font_IsTextGlyphPrim(int tpage, int clut)
  * russian.ttf. Latin letters keep the game's advances, so no line of text
  * changes length. */
 #define RU_TTF_PATH        "gamedata/font/russian.ttf"
-#define FONT_TTF_SCALE     8
+#define FONT_TTF_SCALE     FontTtfScale()
 #define FONT_TTF_CAP_ROWS  12 /* the atlas's capitals: rows 0-11, baseline under them */
 #define FONT_TTF_INK_COLS  11 /* a cell less the column its shadow falls in */
-#define FONT_TTF_DESC_ROWS 3.5f
+#define FONT_TTF_DESC_ROWS 3.2f
+#define FONT_TTF_SHADOW_PX ((FONT_TTF_SCALE * 3 + 2) / 4) /* three quarters of a native pixel, down and right */
+#define FONT_TTF_STRETCH   1.15f /* the most a letter is widened toward the atlas's own */
 #define FONT_TTF_MARK_COL  5.5f /* where the atlas centres its two combining marks */
 #define RU_CELL_YO_UPPER   94
 #define RU_CELL_YO_LOWER   108
@@ -1595,6 +1599,23 @@ static unsigned char* s_LatinFace; /* pristine, PAL-shaped */
 static int            s_LatinFaceW, s_LatinFaceH;
 static int            s_LatinFaceProbed;
 static unsigned char* s_LatinFacePl; /* the eight Polish cells, side by side */
+
+/* Image pixels per native pixel, chosen once from the window: about one and a
+ * half texels per screen pixel. The image is sampled unfiltered (its cells have
+ * no gutters), so a much finer one would only be thinned out again, raggedly.
+ * Twelve is where the US strip reaches the widest texture every card takes. */
+static int FontTtfScale(void)
+{
+    extern int g_windowHeight;
+    static int s_scale;
+
+    if (s_scale == 0)
+    {
+        s_scale = (g_windowHeight * 3 + 479) / 480;
+        s_scale = s_scale < 4 ? 4 : (s_scale > 12 ? 12 : s_scale);
+    }
+    return s_scale;
+}
 
 typedef struct
 {
@@ -1635,14 +1656,19 @@ static int FontTtfOpen(s_TtfFace* f, const char* path, int capital, int lowerX)
     return 1;
 }
 
+#define FONT_TTF_LOWER 1 /* the body ends at the x-height */
+#define FONT_TTF_SIT   2 /* stands on the baseline, as the atlas stands its inverted marks */
+
 /* Letters whose body ends at the x-height: what rises above it is an accent or
  * an ascender, and only that part gives way when the letter is too tall. */
-static int FontTtfLower(unsigned int cp)
+static int FontTtfFlags(unsigned int cp)
 {
-    return (cp >= 'a' && cp <= 'z') || cp == 0xA8 || cp == 0xB4 || cp == 0x2D9 ||
-           (cp >= 0xDF && cp <= 0xFF && cp != 0xF7) || cp == 0x153 ||
-           cp == 0x105 || cp == 0x119 || cp == 0x142 || cp == 0x17C ||
-           (cp >= 0x430 && cp <= 0x45F);
+    if (cp == 0xA1 || cp == 0xBF)
+        return FONT_TTF_SIT;
+    return ((cp >= 'a' && cp <= 'z') || cp == 0xA8 || cp == 0xB4 || cp == 0x2D9 ||
+            (cp >= 0xDF && cp <= 0xFF && cp != 0xF7) || cp == 0x153 ||
+            cp == 0x105 || cp == 0x119 || cp == 0x142 || cp == 0x17C ||
+            (cp >= 0x430 && cp <= 0x45F)) ? FONT_TTF_LOWER : 0;
 }
 
 /* The marks these bytes draw in the game's atlas (cells below the letters). 0 =
@@ -1652,6 +1678,7 @@ static unsigned int FontTtfSymbol(int cell, unsigned int* alt)
     switch (cell)
     {
         case 3:  return '=';
+        case 6:  *alt = '-';  return 0x2013;
         case 22: *alt = '-';  return 0x2014;
         case 25: return 0;
         case 52: *alt = '"';  return 0x201C;
@@ -1659,7 +1686,7 @@ static unsigned int FontTtfSymbol(int cell, unsigned int* alt)
         case 54: *alt = '"';  return 0x201D;
         case 55: return '&';
         case 56: return 0;
-        case 57: *alt = 0x27; return 0x2019;
+        case 57: return 0x27;
         default: break;
     }
     return (unsigned int)(cell + GLYPH_TABLE_ASCII_OFFSET);
@@ -1718,31 +1745,103 @@ static unsigned int FontLatinCodepoint(int cell, unsigned int* alt)
     return (cell < 114) ? (unsigned int)(cell + 0x8B) : 0;
 }
 
-/* The atlas's own shading: lightest across the middle of a capital, darker
- * toward its top and foot, over a near-black shadow one pixel down and right. */
+/* The atlas's shading as the hi-res redraw of it has it: lightest across the
+ * middle of a capital, darker toward its top and, less so, its foot. */
 static int FontTtfShade(float row)
 {
-    float d = row - 5.5f;
-    int   v;
+    float v = (row < 6.0f) ? 177.0f + 13.0f * row : 255.0f - 8.3f * (row - 6.0f);
 
-    if (d < 0.0f)
-        d = -d;
-    v = 256 - (int)(d * 17.0f);
-    return v > 248 ? 248 : (v < 120 ? 120 : v);
+    return v > 255.0f ? 255 : (v < 177.0f ? 177 : (int)v);
+}
+
+/* Coverage into the cell at (ox, oy): the shading, over the shadow. */
+static void FontTtfInkCell(const unsigned char* cov, unsigned char* rgba, int W, int ox, int oy)
+{
+    const int S = FONT_TTF_SCALE;
+    const int cw = CELL_W * S, ch = CELL_H * S;
+    const int sh = FONT_TTF_SHADOW_PX;
+    int       x, y;
+
+    for (y = 0; y < ch; y++)
+    {
+        const int shade = FontTtfShade(((float)y + 0.5f) / (float)S - 0.5f);
+
+        for (x = 0; x < cw; x++)
+        {
+            const int      fa = cov[y * cw + x];
+            const int      sa = (x >= sh && y >= sh) ? cov[(y - sh) * cw + (x - sh)] : 0;
+            const int      a  = fa + (sa * (255 - fa)) / 255;
+            unsigned char* o  = &rgba[((size_t)(oy + y) * W + ox + x) * 4];
+
+            if (a > 0)
+            {
+                o[0] = o[1] = o[2] = (unsigned char)((shade * fa + (a - fa)) / a);
+                o[3] = (unsigned char)a;
+            }
+            else
+            {
+                o[0] = o[1] = o[2] = o[3] = 0;
+            }
+        }
+    }
+}
+
+/* The star the atlas keeps at '@', which no text face carries. */
+static void FontTtfStarCell(unsigned char* rgba, int W, int ox, int oy, unsigned char* cov)
+{
+    const int   S = FONT_TTF_SCALE;
+    const int   cw = CELL_W * S, ch = CELL_H * S;
+    const float cx = 5.9f * (float)S, cy = 7.2f * (float)S, R = 5.9f * (float)S, r = R * 0.40f;
+    float       px[10], py[10];
+    int         i, x, y, sub;
+
+    for (i = 0; i < 10; i++)
+    {
+        const float a = (float)i * 0.6283185f;
+        const float d = (i & 1) ? r : R;
+
+        px[i] = cx + d * sinf(a);
+        py[i] = cy - d * cosf(a);
+    }
+    memset(cov, 0, (size_t)cw * (size_t)ch);
+    for (y = 0; y < ch; y++)
+    {
+        for (x = 0; x < cw; x++)
+        {
+            int hits = 0;
+
+            for (sub = 0; sub < 4; sub++)
+            {
+                const float sxp = (float)x + 0.25f + 0.5f * (float)(sub & 1);
+                const float syp = (float)y + 0.25f + 0.5f * (float)(sub >> 1);
+                int         in = 0, j = 9;
+
+                for (i = 0; i < 10; j = i++)
+                    if (((py[i] > syp) != (py[j] > syp)) &&
+                        (sxp < (px[j] - px[i]) * (syp - py[i]) / (py[j] - py[i]) + px[i]))
+                        in = !in;
+                hits += in;
+            }
+            cov[y * cw + x] = (unsigned char)(hits * 255 / 4);
+        }
+    }
+    FontTtfInkCell(cov, rgba, W, ox, oy);
 }
 
 /* One letter into the cell at (ox, oy). fitAdv < 0: the face's own spacing, the
- * advance returned through outAdv. fitAdv > 0: the letter sits inside that
- * advance, narrowed if it must be. fitAdv == 0: a combining mark, centred where
- * the atlas centres its own. Returns 0 for a glyph with no outline. */
-static int FontTtfDrawCell(const s_TtfFace* f, int glyph, int lower, int fitAdv,
+ * advance returned through outAdv. Otherwise the game's spacing stands and the
+ * letter is fitted to it: across the columns boxL..boxR the atlas's own letter
+ * inks when it has one (boxR > boxL), else from the left of its advance, or for
+ * fitAdv == 0, a combining mark, centred where the atlas centres its own.
+ * Returns 0 for a glyph with no outline. */
+static int FontTtfDrawCell(const s_TtfFace* f, int glyph, int flags, int fitAdv, int boxL, int boxR,
                            unsigned char* rgba, int W, int ox, int oy,
                            unsigned char* cov, int* outAdv)
 {
     const int      S = FONT_TTF_SCALE;
     const int      cw = CELL_W * S, ch = CELL_H * S;
     const float    base = (float)(FONT_TTF_CAP_ROWS * S);
-    float          sx = f->scale, asc, desc, inkW, pivot, ka = 1.0f, dk = 1.0f;
+    float          sx = f->scale, asc, desc, inkW, pivot, ka = 1.0f, dk = 1.0f, lift = 0.0f;
     int            adv = 0, lsb = 0, x0, y0, x1, y1, x, y, gw, gh, left;
     unsigned char* raw;
 
@@ -1759,7 +1858,13 @@ static int FontTtfDrawCell(const s_TtfFace* f, int glyph, int lower, int fitAdv,
      * below the letters beside it. */
     asc   = (float)y1 * f->scale;
     desc  = (float)(-y0) * f->scale;
-    pivot = lower ? f->xTop : 0.0f;
+    pivot = (flags & FONT_TTF_LOWER) ? f->xTop : 0.0f;
+    if ((flags & FONT_TTF_SIT) && desc > 0.0f)
+    {
+        lift  = desc;
+        asc  += desc;
+        desc  = 0.0f;
+    }
     if (asc > base && asc > pivot)
         ka = (base - pivot) / (asc - pivot);
     if (desc > FONT_TTF_DESC_ROWS * (float)S)
@@ -1781,6 +1886,16 @@ static int FontTtfDrawCell(const s_TtfFace* f, int glyph, int lower, int fitAdv,
         }
         left = (int)(lead + 0.5f);
     }
+    else if (boxR > boxL)
+    {
+        const float want = (float)((boxR - boxL) * S);
+        float       k    = want / inkW;
+
+        if (k > FONT_TTF_STRETCH)
+            k = FONT_TTF_STRETCH;
+        sx   *= k;
+        left  = (int)((float)(boxL * S) + (want - inkW * k) * 0.5f + 0.5f);
+    }
     else if (fitAdv == 0)
     {
         left = (int)(FONT_TTF_MARK_COL * (float)S - inkW * 0.5f + 0.5f);
@@ -1791,13 +1906,8 @@ static int FontTtfDrawCell(const s_TtfFace* f, int glyph, int lower, int fitAdv,
         float lim  = (float)((cols < 1 ? 1 : cols) * S);
 
         if (inkW > lim)
-        {
-            sx   *= lim / inkW;
-            inkW  = lim;
-        }
-        left = (int)(((float)((fitAdv - 1) * S) - inkW) * 0.5f + 0.5f);
-        if ((float)left + inkW > (float)(FONT_TTF_INK_COLS * S))
-            left = (int)((float)(FONT_TTF_INK_COLS * S) - inkW);
+            sx *= lim / inkW;
+        left = 0;
     }
     if (left < 0)
         left = 0;
@@ -1819,7 +1929,7 @@ static int FontTtfDrawCell(const s_TtfFace* f, int glyph, int lower, int fitAdv,
     {
         const float h  = base - ((float)y + 0.5f);
         const float hs = (h > pivot) ? pivot + (h - pivot) / ka : ((h < 0.0f) ? h / dk : h);
-        const float fr = (float)(-y0) - hs - 0.5f;
+        const float fr = (float)(-y0) - (hs - lift) - 0.5f;
         int         r0 = (int)fr, r1;
         float       t  = fr - (float)r0;
 
@@ -1831,29 +1941,7 @@ static int FontTtfDrawCell(const s_TtfFace* f, int glyph, int lower, int fitAdv,
                 (unsigned char)((float)raw[r0 * gw + x] * (1.0f - t) + (float)raw[r1 * gw + x] * t + 0.5f);
     }
     free(raw);
-
-    for (y = 0; y < ch; y++)
-    {
-        const int shade = FontTtfShade(((float)y + 0.5f) / (float)S - 0.5f);
-
-        for (x = 0; x < cw; x++)
-        {
-            const int      fa = cov[y * cw + x];
-            const int      sa = (x >= S && y >= S) ? cov[(y - S) * cw + (x - S)] : 0;
-            const int      a  = fa + (sa * (255 - fa)) / 255;
-            unsigned char* o  = &rgba[((size_t)(oy + y) * W + ox + x) * 4];
-
-            if (a > 0)
-            {
-                o[0] = o[1] = o[2] = (unsigned char)((shade * fa + 16 * (a - fa)) / a);
-                o[3] = (unsigned char)a;
-            }
-            else
-            {
-                o[0] = o[1] = o[2] = o[3] = 0;
-            }
-        }
-    }
+    FontTtfInkCell(cov, rgba, W, ox, oy);
     return 1;
 }
 
@@ -1943,12 +2031,17 @@ static unsigned char* FontRuBuildFromTtf(int* outW, int* outH)
             glyph = stbtt_FindGlyphIndex(&face.info, (int)alt);
         s_RuTtfWidths[cell] = FONT_RU_WIDTHS[cell];
 
+        if (cell == 25)
+        {
+            FontTtfStarCell(rgba, W, (cell % ATLAS_COLS) * CELL_W * S, (cell / ATLAS_COLS) * CELL_H * S, cov);
+            continue;
+        }
         if (glyph == 0)
         {
             FontTtfNativeCell(rgba, W, cell, FONT_RU_ATLAS[cell], CELL_W / 2, 0, 0);
             continue;
         }
-        drawn += FontTtfDrawCell(&face, glyph, FontTtfLower(cp), -1, rgba, W,
+        drawn += FontTtfDrawCell(&face, glyph, FontTtfFlags(cp), -1, 0, 0, rgba, W,
                                  (cell % ATLAS_COLS) * CELL_W * S, (cell / ATLAS_COLS) * CELL_H * S,
                                  cov, &adv);
         s_RuTtfWidths[cell] = (unsigned char)adv;
@@ -2029,25 +2122,39 @@ static void FontLatinFaceBuild(void)
         unsigned int cp  = FontLatinCodepoint(cell, &alt);
         int          glyph = (cp != 0) ? stbtt_FindGlyphIndex(&face.info, (int)cp) : 0;
         int          adv = s_GlyphWidths_EUR_PL[cell];
+        const int    px = (cell % ATLAS_COLS) * CELL_W, py = (cell / ATLAS_COLS) * CELL_H;
+        int          boxL = CELL_W, boxR = 0, x, y;
 
         if (glyph == 0 && alt != 0)
             glyph = stbtt_FindGlyphIndex(&face.info, (int)alt);
-        if (glyph == 0 || (adv == 0 && cell != 114 && cell != 119))
+        if (cell == 25)
         {
-            FontTtfNativeCell(rgba, W, cell, (const unsigned char*)tim.paddr, GRID_VRAM_W * 2,
-                              (cell % ATLAS_COLS) * CELL_W, (cell / ATLAS_COLS) * CELL_H);
+            FontTtfStarCell(rgba, W, px * S, py * S, cov);
             continue;
         }
-        drawn += FontTtfDrawCell(&face, glyph, FontTtfLower(cp), adv, rgba, W,
-                                 (cell % ATLAS_COLS) * cw, (cell / ATLAS_COLS) * ch, cov, NULL);
+        if (glyph == 0 || (adv == 0 && cell != 114 && cell != 119))
+        {
+            FontTtfNativeCell(rgba, W, cell, (const unsigned char*)tim.paddr, GRID_VRAM_W * 2, px, py);
+            continue;
+        }
+        /* Palette entry 1 is the atlas's shadow; the letter is what is lighter. */
+        for (y = 0; y < CELL_H; y++)
+            for (x = 0; x < CELL_W; x++)
+                if (PixGet((const unsigned char*)tim.paddr, GRID_VRAM_W * 2, px + x, py + y) > 1)
+                {
+                    if (x < boxL) boxL = x;
+                    if (x + 1 > boxR) boxR = x + 1;
+                }
+        drawn += FontTtfDrawCell(&face, glyph, FontTtfFlags(cp), adv, boxL, boxR, rgba, W,
+                                 px * S, py * S, cov, NULL);
     }
     for (i = 0; i < 8; i++)
     {
         int glyph = stbtt_FindGlyphIndex(&face.info, s_Pl[i].cp);
 
         if (glyph == 0 ||
-            !FontTtfDrawCell(&face, glyph, FontTtfLower(s_Pl[i].cp), s_GlyphWidths_EUR_PL[s_Pl[i].cell],
-                             pl, cw * 8, i * cw, 0, cov, NULL))
+            !FontTtfDrawCell(&face, glyph, FontTtfFlags(s_Pl[i].cp), s_GlyphWidths_EUR_PL[s_Pl[i].cell],
+                             0, 0, pl, cw * 8, i * cw, 0, cov, NULL))
             plOk = 0;
     }
 

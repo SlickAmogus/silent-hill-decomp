@@ -1,4 +1,4 @@
-Tinos-Bold.ttf (gamedata/font)
+Tinos-Regular.ttf and Tinos-Bold.ttf (gamedata/font)
 Digitized data copyright (c) 2010-2012 Google Corporation.
 Licensed under the Apache License, Version 2.0, reproduced below.
 

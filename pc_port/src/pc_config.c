@@ -299,7 +299,7 @@ s_PcConfig g_PcConfig = {
     .raUsername          = "",
     .raToken             = "", /* connect token from the launcher — never the password */
     .raSfx               = "playstation", /* trophy.wav, the cue this port shipped with */
-    .defaultFont         = "Tinos-Bold.ttf",
+    .defaultFont         = "Tinos-Regular.ttf",
     .raSpectator         = 0,  /* 1 = evaluate + toast locally but never submit (testing) */
     .mapName        = "map0_s00"
 };

@@ -620,9 +620,9 @@ swaps the loose-file override in §5.1 is almost always what you want.
 On every graphics preset except Original, the game's text is drawn from a
 TrueType font shipped with the port instead of the disc's 12x16 pixel letters:
 
-    gamedata/font/Tinos-Bold.ttf
+    gamedata/font/Tinos-Regular.ttf
 
-- **Choosing the font**: `default_font = Tinos-Bold.ttf` in `config.cfg` names a
+- **Choosing the font**: `default_font = Tinos-Regular.ttf` in `config.cfg` names a
   file in `gamedata/font`. Put another `.ttf` there and name it to try it.
   `default_font = none` keeps the disc's own letters. It is read once at
   start-up.
@@ -630,11 +630,14 @@ TrueType font shipped with the port instead of the disc's 12x16 pixel letters:
   `gamedata/load/1ST/FONT16.png` or a texture pack that replaces the font.
 - **Look**: the game's own style is applied over the font's outlines: capitals
   twelve rows tall, the same light-to-dark shading from the middle of a letter
-  to its top and foot, and the same one-pixel shadow. So the font file only
-  supplies the letter shapes.
+  to its top and foot, and the same small shadow. So the font file only
+  supplies the letter shapes. The letters are drawn at a size chosen from the
+  window height, so they stay sharp at any resolution.
 - **Spacing**: every letter keeps the width the game gives it, so no line of
-  text changes length. A letter wider than its slot is narrowed to fit, which
-  is why a naturally narrow font matches the game best.
+  text changes length. Each letter is fitted across the same columns the
+  game's own letter covers, so a font with other proportions is narrowed or
+  slightly widened letter by letter. The game's font is a regular-weight Times
+  design, which is why Tinos Regular matches it closely.
 - **Languages**: the accented letters of the PAL languages, Polish and
   Portuguese come from the same font. Russian uses it too unless a Russian font
   is installed (see `Cyrillic_HD_Font.md`).

@@ -49,7 +49,7 @@ read once at start-up. If `FONT16_RU.png` is also installed, the image wins and
 the font file is ignored.
 
 With neither file installed, Russian is drawn from the port's built-in font
-(`default_font` in `config.cfg`, Tinos Bold as shipped) on every graphics
+(`default_font` in `config.cfg`, Tinos Regular as shipped) on every graphics
 preset except Original, under the same rules as below.
 
 - **Format**: a plain TrueType font (`.ttf`, quadratic outlines). An OpenType
