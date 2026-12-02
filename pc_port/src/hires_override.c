@@ -3289,7 +3289,8 @@ unsigned int HiresOverride_PieceLookup(int setIdx, int u0, int v0, int u1, int v
                                        int* outHiresW, int* outHiresH)
 {
     PieceSet* ps;
-    int       i;
+    Piece*    best = NULL;
+    int       i, bestArea = 0;
     const int slotId = (setIdx >= 0) ? PIECE_REF_SLOT(setIdx) : 0;
     const int row    = (setIdx >= 0) ? PIECE_REF_ROW(setIdx) : 0;
 
@@ -3301,6 +3302,7 @@ unsigned int HiresOverride_PieceLookup(int setIdx, int u0, int v0, int u1, int v
     for (i = 0; i < ps->count; i++)
     {
         Piece* pc = &ps->p[i];
+        int    area;
 
         if (u0 < pc->x0 || v0 < pc->y0 || u1 > pc->x1 + 1 || v1 > pc->y1 + 1 || pc->state == 2)
             continue;
@@ -3352,6 +3354,20 @@ unsigned int HiresOverride_PieceLookup(int setIdx, int u0, int v0, int u1, int v
             if (pc->state != 1)
                 continue;
         }
+        /* One object's piece can lie inside another's (a sign on a wall
+         * section): the smallest that holds the polygon is its own. A file
+         * of the player's comes before one of the port's. */
+        area = (pc->x1 - pc->x0 + 1) * (pc->y1 - pc->y0 + 1);
+        if (best == NULL || (best->builtin && !pc->builtin) || (best->builtin == pc->builtin && area < bestArea))
+        {
+            best     = pc;
+            bestArea = area;
+        }
+    }
+    if (best != NULL)
+    {
+        Piece* pc = best;
+
         *outNativeW = pc->x1 - pc->x0 + 1;
         *outNativeH = pc->y1 - pc->y0 + 1;
         *outOffsetX = -pc->x0;
