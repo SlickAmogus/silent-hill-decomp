@@ -880,6 +880,10 @@ void PcConfig_Load(const char* path)
         {
             g_PcConfig.lowHealthGlow = (atoi(value) != 0);
         }
+        else if (strcmp(key, "daytime_flashlight") == 0)
+        {
+            g_PcConfig.daytimeFlashlight = (atoi(value) != 0);
+        }
         else if (strcmp(key, "bullet_decals") == 0)
         {
             g_PcConfig.bulletDecals = (atoi(value) != 0);

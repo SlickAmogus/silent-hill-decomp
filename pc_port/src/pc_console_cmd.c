@@ -569,6 +569,7 @@ static const char* const HELP_LINES[] = {
     " notarget [0|1]  enemies ignore Harry",
     " freecam [0|1]  free camera (mouse look, WASD, Space/C)",
     " texturetool    free camera + pointer: click a texture, then U/I/O/P/L",
+    " daytimelight   flashlight and match in lit areas, on or off (saved)",
     " rtreflections [0|1]  ray-traced reflections (rtmaterials)",
     " rtao [0|1 | strength rays radius]  ray-traced ambient occlusion",
     " rthalf [0|1]         ray tracing at half size (faster)",
@@ -2568,6 +2569,14 @@ void Pc_ConsoleExec(const char* line)
         else if (arg[0] == '0') g_PsxWorldDepthAlways = 0;
         else g_PsxWorldDepthAlways = !g_PsxWorldDepthAlways;
         cprintf("world depth: %s", g_PsxWorldDepthAlways ? "ALWAYS (paint order)" : "LEQUAL (nearer wins)");
+    } else if (strcmp(cmd, "DAYTIMELIGHT") == 0) {
+        /* daytimelight [0|1] -- the flashlight and the match in rooms the game
+         * lights itself. Saved; takes hold at the next door or area. */
+        if (arg[0] == '1') g_PcConfig.daytimeFlashlight = 1;
+        else if (arg[0] == '0') g_PcConfig.daytimeFlashlight = 0;
+        else g_PcConfig.daytimeFlashlight = !g_PcConfig.daytimeFlashlight;
+        PcConfig_SaveKeyValue("daytime_flashlight", g_PcConfig.daytimeFlashlight ? "1" : "0");
+        cprintf("flashlight and match in lit areas: %s (from the next door or area)", g_PcConfig.daytimeFlashlight ? "ON" : "OFF");
     } else if (strcmp(cmd, "MIXSHADER") == 0) {
         /* mixshader 0|1 -- A/B for the all-format PSX program, which lets
          * prims of different texture formats share one draw call. */
