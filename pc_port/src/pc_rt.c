@@ -865,13 +865,158 @@ static void Rt_PieceVisit(const s_ModelHeader* modelHdr, const MATRIX* mat, void
     }
 }
 
-/* For the texture tool: grows rect (texels, inclusive) to the whole picture it
- * is part of, which is every loaded polygon's UV box that overlaps it. */
+/* ---- Texture tool: the object a polygon belongs to -------------------------
+ * The game's own unit is the mesh: a room model keeps each door, cabinet or
+ * sign as a mesh of its own, beside one or two meshes that hold the walls and
+ * floors. A mesh that draws from a few places of a texture is one object, and
+ * its piece is everything it draws; a mesh that draws from many unrelated
+ * places is the walls-and-floors kind, and there the piece is the run of
+ * touching boxes the polygon is in. The launcher cuts the disc the same way
+ * (ClutComposer.CutPieces): keep the two alike. */
+#define RT_OBJ_BOXES      512
+#define RT_OBJ_MAX_GROUPS 4
+
+typedef struct
+{
+    int slot;
+    int click[4];
+    int best[4];
+    int bestArea, bestWhole, found;
+} s_RtObjectQuery;
+
+static int Rt_BoxesTouch(const short* a, const short* b)
+{
+    const int ox = ((a[2] < b[2]) ? a[2] : b[2]) - ((a[0] > b[0]) ? a[0] : b[0]);
+    const int oy = ((a[3] < b[3]) ? a[3] : b[3]) - ((a[1] > b[1]) ? a[1] : b[1]);
+
+    /* Overlapping, or meeting along an edge both name; a shared corner alone
+     * is two tiles laid diagonally. */
+    return ox >= 0 && oy >= 0 && !(ox == 0 && oy == 0);
+}
+
+static void Rt_ObjectVisit(const s_ModelHeader* modelHdr, const MATRIX* mat, void* user)
+{
+    s_RtObjectQuery* oq = (s_RtObjectQuery*)user;
+    s_MeshHeader*    mesh;
+
+    (void)mat;
+    if (modelHdr == NULL || modelHdr->meshHdrs == NULL)
+    {
+        return;
+    }
+    for (mesh = modelHdr->meshHdrs; mesh < &modelHdr->meshHdrs[modelHdr->meshCount]; mesh++)
+    {
+        static short       box[RT_OBJ_BOXES][4];
+        static short       group[RT_OBJ_BOXES];
+        const s_Primitive* prim;
+        int                n = 0, hit = -1, groups = 0, i, j, k, changed;
+        int                out[4] = { 255, 255, 0, 0 }, area, whole;
+
+        if (mesh->primitives == NULL)
+        {
+            continue;
+        }
+        for (prim = mesh->primitives; prim < &mesh->primitives[mesh->primitiveCount] && n < RT_OBJ_BOXES; prim++)
+        {
+            const unsigned short* uvw[4] = { &prim->field_0, &prim->field_4, &prim->field_8, &prim->field_A };
+            const int             q  = (((int)prim->field_2 >> 6) & 0x3FF) - HIRES_POOL_CLUT_ROW_BASE;
+            const int             nv = (prim->field_C[3] != 0xFF) ? 4 : 3;
+            short*                b  = box[n];
+
+            if (!(prim->field_2 & 0x8000) || q < 0 ||
+                (q / HIRES_POOL_MAX_ROWS) * 64 + ((int)prim->field_2 & 0x3F) != oq->slot)
+            {
+                continue;
+            }
+            b[0] = b[1] = 255;
+            b[2] = b[3] = 0;
+            for (k = 0; k < nv; k++)
+            {
+                const short u = (short)(*uvw[k] & 0xFF), v = (short)(*uvw[k] >> 8);
+
+                if (u < b[0]) b[0] = u;
+                if (v < b[1]) b[1] = v;
+                if (u > b[2]) b[2] = u;
+                if (v > b[3]) b[3] = v;
+            }
+            if (hit < 0 && b[0] <= oq->click[0] && b[1] <= oq->click[1] && b[2] >= oq->click[2] && b[3] >= oq->click[3])
+            {
+                hit = n;
+            }
+            group[n] = (short)n;
+            n++;
+        }
+        if (hit < 0)
+        {
+            continue;
+        }
+        do
+        {
+            changed = 0;
+            for (i = 0; i < n; i++)
+            {
+                for (j = i + 1; j < n; j++)
+                {
+                    if (group[i] != group[j] && Rt_BoxesTouch(box[i], box[j]))
+                    {
+                        const short from = group[j], to = group[i];
+
+                        for (k = 0; k < n; k++)
+                        {
+                            if (group[k] == from)
+                                group[k] = to;
+                        }
+                        changed = 1;
+                    }
+                }
+            }
+        } while (changed);
+        for (i = 0; i < n; i++)
+        {
+            groups += (group[i] == i);
+        }
+        whole = (groups <= RT_OBJ_MAX_GROUPS);
+        for (i = 0; i < n; i++)
+        {
+            if (whole || group[i] == group[hit])
+            {
+                if (box[i][0] < out[0]) out[0] = box[i][0];
+                if (box[i][1] < out[1]) out[1] = box[i][1];
+                if (box[i][2] > out[2]) out[2] = box[i][2];
+                if (box[i][3] > out[3]) out[3] = box[i][3];
+            }
+        }
+        area = (out[2] - out[0] + 1) * (out[3] - out[1] + 1);
+        /* The same picture can be in several meshes (a room's near and far
+         * versions): a mesh that is one object wins, then the larger piece. */
+        if (!oq->found || whole > oq->bestWhole || (whole == oq->bestWhole && area > oq->bestArea))
+        {
+            memcpy(oq->best, out, sizeof(out));
+            oq->bestArea  = area;
+            oq->bestWhole = whole;
+            oq->found     = 1;
+        }
+    }
+}
+
+/* For the texture tool: grows rect (texels, inclusive) from the clicked
+ * polygon's box to its object's piece. Where no loaded model holds the
+ * polygon, the piece is every loaded polygon's box that touches it. */
 void Pc_Rt_TexturePieceRect(int slot, int rect[4])
 {
-    s_RtPieceQuery pq;
-    int            pass;
+    s_RtPieceQuery  pq;
+    s_RtObjectQuery oq;
+    int             pass;
 
+    memset(&oq, 0, sizeof(oq));
+    oq.slot = slot;
+    memcpy(oq.click, rect, sizeof(oq.click));
+    Rt_ForEachWorldModel(Rt_ObjectVisit, &oq);
+    if (oq.found)
+    {
+        memcpy(rect, oq.best, sizeof(oq.best));
+        return;
+    }
     pq.slot = slot;
     memcpy(pq.rect, rect, sizeof(pq.rect));
     for (pass = 0; pass < 16; pass++)
