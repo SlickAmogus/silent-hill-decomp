@@ -126,48 +126,56 @@ Put the file at `gamedata/fmv/<basename>.<ext>` — same place the MJPEG AVIs
 go. The built-in path is always tried **first**, so nothing about the
 existing AVI workflow changes; ffmpeg is only the fallback.
 
-### Getting the DLLs (ffmpeg 8.x)
+### Getting ffmpeg (version 6, 7 or 8)
 
-Download a **shared** ffmpeg 8.x build and drop these five DLLs next to
-`SilentHillPC.exe`, or put an ffmpeg 8.x `bin` folder on your `PATH`:
+The port accepts the shared libraries from **ffmpeg 6, 7 or 8**. All five
+must come from the same ffmpeg release; the port checks each one's version
+on load, refuses a mixed or unknown set, and writes what it found to
+`SilentHill.log`.
 
-| Library | DLL |
-|---------|-----|
-| avcodec | `avcodec-62.dll` |
-| avformat | `avformat-62.dll` |
-| avutil | `avutil-60.dll` |
-| swscale | `swscale-9.dll` |
-| swresample | `swresample-6.dll` |
+| Library | ffmpeg 8 | ffmpeg 7 | ffmpeg 6 |
+|---------|----------|----------|----------|
+| avformat | 62 | 61 | 60 |
+| avcodec | 62 | 61 | 60 |
+| avutil | 60 | 59 | 58 |
+| swscale | 9 | 8 | 7 |
+| swresample | 6 | 5 | 4 |
 
-Both spellings are accepted — `avcodec-62.dll` and `libavcodec-62.dll`
-both load, whichever your build produced.
+Only the libraries are needed, not the `ffmpeg` command-line tool (though
+installing the tool through a package manager pulls the libraries in).
 
-The version numbers above come from the ffmpeg headers the port was compiled
-against, so the authoritative list for *your* build is the one written to
-`SilentHill.log` when the libraries are missing — check there if it disagrees
-with this table.
+#### Windows
 
-> **It must be ffmpeg 8.x. A 6.x or 7.x build will not work.** The port is
-> compiled against the ffmpeg 8 ABI and reads decoder struct fields
-> directly, so a different major version is a crash, not a quirk. The port
-> checks each library's major version on load and **refuses** anything that
-> doesn't match, logging which library was wrong and what it expected. If
-> your movie mod isn't playing, check the DLL version numbers first — the
-> filenames must end in `-62`, `-60`, `-9`, `-6` as above.
+Download a **shared** build and drop the five DLLs next to
+`SilentHillPC.exe` (for ffmpeg 8: `avcodec-62.dll`, `avformat-62.dll`,
+`avutil-60.dll`, `swscale-9.dll`, `swresample-6.dll`), or put that build's
+`bin` folder on your `PATH`. Both `avcodec-62.dll` and `libavcodec-62.dll`
+spellings load.
 
-Where to get them:
+- [gyan.dev](https://www.gyan.dev/ffmpeg/builds/): the
+  `ffmpeg-*-full_build-shared.7z` package.
+- [BtbN](https://github.com/BtbN/FFmpeg-Builds/releases): a release asset
+  with `shared` in its name.
 
-- **Windows:** [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) or
-  [BtbN](https://github.com/BtbN/FFmpeg-Builds/releases). Both serve 8.x as
-  their current build, so just take the latest — the only thing to watch is
-  **shared** vs "static", since the static packages contain no DLLs at all.
-  On gyan.dev that's the `ffmpeg-*-full_build-shared.7z`; on BtbN, a release
-  asset with `shared` in the name.
-- **Linux:** the distro packages for whatever ffmpeg your build targets, e.g.
-  `apt install libavcodec62 libavformat62 libavutil60 libswscale9 libswresample6`.
-  The loader looks for `libavcodec.so.62` etc.
-- **macOS:** `brew install ffmpeg`. The loader looks for
-  `libavcodec.62.dylib` etc.
+The "static" packages contain no DLLs at all, so they will not work.
+
+#### Linux
+
+Install your distribution's ffmpeg. The port loads it from the system
+library folders (`libavcodec.so.62`, `.so.61` or `.so.60`); copying the
+libraries next to the game does **not** work on Linux.
+
+| Distribution | Command | Notes |
+|--------------|---------|-------|
+| Ubuntu 24.04 or newer, Debian 13 or newer | `sudo apt install ffmpeg` | |
+| Arch, Manjaro, SteamOS (desktop mode) | `sudo pacman -S ffmpeg` | |
+| Fedora | `sudo dnf install ffmpeg` from [RPM Fusion](https://rpmfusion.org/Configuration) | Fedora's own `ffmpeg-free` leaves out H.265/HEVC (and may not decode H.264), so H.264/H.265 movie mods need RPM Fusion's build. VP9 and AV1 mods work with either. |
+| Ubuntu 22.04, Debian 12 and older | none | These ship ffmpeg 4 or 5, which is too old. Use an MJPEG AVI (tier 1 above) instead. |
+
+#### macOS
+
+`brew install ffmpeg`. The port finds Homebrew's libraries on both Apple
+Silicon (`/opt/homebrew/lib`) and Intel (`/usr/local/lib`) Macs.
 
 ### If the DLLs are missing
 

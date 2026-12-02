@@ -114,9 +114,65 @@ public partial class Form1 : Form
             CheckDiscImage();
             FfmpegCheck.WarnIfNeeded(this, AppDomain.CurrentDomain.BaseDirectory);
             SimpleOfferOnce();
+            OfferBuiltInFontOnce();
             OfferRealtimeUpdatesOnce();
             SilentAutoCheckForUpdates();
         };
+    }
+
+    // The game draws an HD font of its own now, and an installed HD font mod
+    // still wins over it. Players who have one are asked once whether to switch
+    // it off; the game asks the same thing (hd_font_mod_asked) when it is started
+    // without the launcher.
+    private void OfferBuiltInFontOnce()
+    {
+        try
+        {
+            if (config.Get("hd_font_mod_asked", "0").Trim() == "1") return;
+            // Settings the built-in font stays off under: the mod is the only
+            // HD font there, so the question waits.
+            if (config.Get("native_resolution", "0").Trim() == "1") return;
+            if (_simpleMode && SimpleDetectPreset() == 0) return;
+
+            var mgr = new ModManager(AppDomain.CurrentDomain.BaseDirectory, config);
+            mgr.Scan();
+            var fonts = mgr.Mods.Where(m => m.Enabled &&
+                (string.Equals(m.EssentialId, "hd-font-eu", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(m.EssentialId, "hd-font-us", StringComparison.OrdinalIgnoreCase))).ToList();
+            if (fonts.Count == 0) return;
+
+            config.Set("hd_font_mod_asked", "1");
+            config.Save();
+            if (MessageBox.Show(this,
+                    Loc.T("The game has been updated to include a built in HD font, so the mod version is no longer needed. " +
+                          "Would you like to disable the mod version and switch to the built in one now? " +
+                          "You can switch to it at any time by simply uninstalling your HD font mod."),
+                    Loc.T("HD Font"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                return;
+
+            foreach (var m in fonts)
+            {
+                if (m.Type == ModType.Texturemods) mgr.DisableTexture(m);
+                m.Enabled = false;
+            }
+            mgr.SaveState();
+            config.Set("hd_font", "1");
+            config.Save();
+            // Apply takes the mod's files back out of gamedata/load. It also
+            // redeploys every other mod, so it is left to the Mod Manager when
+            // that would replace a file of the player's own.
+            if (mgr.PreviewOverwrites().Count > 0)
+            {
+                MessageBox.Show(this,
+                    Loc.T("The HD font mod is switched off. Open the Mod Manager and press Apply to finish."),
+                    Loc.T("HD Font"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            bool loose = config.Get("allow_loose_files", "0") == "1";
+            ProgressDialog.RunCancellable(this, Loc.T("Applying mods…"),
+                (r, cancelled) => { mgr.Apply(loose, r, cancelled); });
+        }
+        catch { /* best effort: never block startup over this */ }
     }
 
     // One-time offer of realtime updates. The flag is set before asking and never

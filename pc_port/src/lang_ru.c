@@ -382,6 +382,8 @@ unsigned char Pc_RuPackByte(unsigned int cp)
     idx = RuLetterIndex(cp, &isUpper);
     if (idx < 0)
         return 0;
+    if (idx == RU_IDX_YO && Font_RuTtfLive())
+        return isUpper ? 0x85 : 0x93;
     return RuEncodeLetterIn(&s_Charset_ConsolGames, idx, isUpper);
 }
 

@@ -141,6 +141,9 @@ via the same ISO9660 reader the game uses).
   extract instead, laid out like the disc, so its `BG`, `CHARA`... folders copy straight into
   `gamedata/load`. Same result as *Reference ▾ → Every texture…*, which also builds the whole-tree
   palette-row index the composites are derived from.
+  Tick *Also cut each texture into its separate pictures* to get, beside each composite, a
+  folder `NAME/` holding every picture of that page as a file of its own (see *Replacing
+  one picture of a texture* in §5.1).
 - **TIM → PNG…** / **Bulk → PNG…** — convert individual `.TIM` files, or recursively
   convert every `.TIM` under a folder to `<name>.png` in place (with an option to delete the
   originals). This is the quick way to turn an extracted texture tree into PNGs for the
@@ -519,6 +522,87 @@ paint those texels correctly. 30 of the 995 composable sheets are over the line 
 are `BG/THRB502H` 88%, `BG/RSRG1F` 81%, `ITEM/DRILL` 80%, `BG/HU1F051` 70%); `compose-all`
 lists every one of them at the end, and `--exclude-shared 20` skips writing them at all.
 
+#### Replacing one picture of a texture
+
+A disc texture is a page of unrelated pictures: one hospital page holds a door, floor
+tiles, a clock, posters and the reception counter. Each can be replaced alone, at any
+size, with its own maps. Make a folder named after the texture, beside where the texture
+itself would go, and name each file by the texel rectangle of the picture it replaces
+(left, top, right, bottom, counted in the original page's texels):
+
+```
+BG/HP1F012/0_160_47_255.png        the door
+BG/HP1F012/0_160_47_255_n.png      its normal map
+BG/HP1F012/0_160_47_255_orm.png    its occlusion / roughness / metal
+BG/HP1F012/64_16_95_79.png         the clock
+```
+
+You do not work the rectangles out by hand:
+
+- The launcher's extract dialog cuts every texture into its pictures (*Also cut each
+  texture into its separate pictures*): the folders it writes are already named this way.
+- In game, the texture tool (`texturetool` in the console) saves the picture you click
+  under `gamedata/texturetool/`, named the same way.
+
+A picture is whatever rectangle the file names, so two files may split a picture the tools
+kept whole, or one may cover several. A polygon takes a piece when all of its texture
+coordinates fall inside the rectangle. Pieces sit on top of whatever the page is otherwise
+drawn from (the disc art, a whole replacement or a texture pack), and a picture with no
+file keeps drawing from that. A piece is loaded the first time it is drawn, and a texture
+with no such folder loads exactly as before.
+
+Not covered yet: ray-traced reflections show the page without its pieces, and so do the
+distant buildings of full town rendering.
+
+#### PBR maps: normal, occlusion, roughness, metal
+
+A loose PNG replacement can bring two more images beside it, named after the image it
+belongs to with `_n` or `_orm` before the extension:
+
+```
+BG/SC1FZ1.TIM.png        colour (the replacement itself)
+BG/SC1FZ1.TIM_n.png      normal map
+BG/SC1FZ1.TIM_orm.png    occlusion / roughness / metal
+BG/SC1FZ1.TIM_h.png      height (parallax)
+
+BG/SC1FZ1.TIM.p02.png    one palette row's colour
+BG/SC1FZ1.TIM.p02_n.png  that row's normal map
+BG/SC1FZ1.TIM.p02_orm.png
+```
+
+- **Normal map (`_n`)**: tangent space, the OpenGL convention (green points up the image),
+  which is what most tools export by default. It gives the surface relief under the
+  flashlight or the match.
+- **ORM map (`_orm`)**: red is ambient occlusion (darkens the surface), green is roughness
+  (0 = mirror-sharp highlight, 1 = none to speak of), blue is metal (0 = plain, 1 = the
+  highlight takes the surface's own colour).
+- **Roughness map (`_r`) and metal map (`_m`)**: plain greyscale images, for tools that
+  export each map on its own. `_r` is roughness (white = rough, black = mirror-smooth) and
+  `_m` is metal (white = metal). Either may be used alone. They are read only when there
+  is no `_orm` file, which always wins.
+
+- **Height map (`_h`)**: greyscale, white is the surface and black the deepest point below
+  it. It gives the surface real-looking depth (parallax occlusion): grout sinks between
+  tiles, panels sit back in a door, and nearer relief hides what lies behind it as the
+  camera moves. `pbr_parallax_depth` in `config.cfg` is how deep black lies, in
+  centimetres (default about 2.3, 0 turns it off, 20 at most). The outline of the surface
+  stays flat, and the relief casts no shadow of its own yet. On one picture of a page it
+  needs a piece file (see above), so the shifted view stays inside that picture.
+
+Any of them can ship without the others, and none has to match the colour image's size. They
+light the surface with the flashlight and the match only: the game's own lighting is baked
+into its vertex colours and has no direction to bump against. Both maps work with every
+flashlight mode, and they show most with *Modern*.
+
+With ray-traced reflections on (`rt_reflections`), a surface with an ORM map also mirrors
+its surroundings by it, with no entry in `rt_materials.txt`: sharper the lower its roughness
+(nothing above 0.8), faint head-on and strong at a glancing angle where it is not metal,
+strong and tinted by its own colour where it is. Its normal map bends what it mirrors. A
+surface listed in `rt_materials.txt` keeps its listed strength, held back where the map
+says rough.
+
+Not covered yet: `.dds` colour replacements (their maps are ignored) and texture packs.
+
 ### 5.2 Rebuild the disc image — no size ceiling
 
 To exceed the size budget (bigger VABs, relocated files) you rebuild the whole image and
@@ -531,7 +615,77 @@ point the game at the new `.bin`:
 This is the heavyweight path and is really aimed at code/overlay changes; for pure asset
 swaps the loose-file override in §5.1 is almost always what you want.
 
+### 5.3 The built-in text font
+
+The game's text is drawn from a TrueType font shipped with the port instead of
+the disc's 12x16 pixel letters:
+
+    gamedata/font/Tinos-Regular.ttf
+
+- **When it is on**: with the launcher's presets, on every preset except
+  Original. With the advanced settings, while the **HD Font** row is on (the
+  Options screen's PC pages and the quick menu's second Graphics page;
+  `hd_font` in `config.cfg`). It is never used at the PSX's own resolution.
+  Switching it takes effect at once, with no restart.
+- **Choosing the font**: `default_font = Tinos-Regular.ttf` in `config.cfg` names a
+  file in `gamedata/font`. Put another `.ttf` there and name it to try it.
+  `default_font = none` keeps the disc's own letters. The name is read at
+  start-up.
+- **What wins over it**: a font pack you installed, either
+  `gamedata/load/1ST/FONT16.png` or a texture pack that replaces the font,
+  which includes both HD Font mods on the Essential QoL list. A player who has
+  one of those is asked once, by the launcher or else by the game, whether to
+  switch it off.
+- **Look**: the game's own style is applied over the font's outlines: capitals
+  twelve rows tall, the same light-to-dark shading from the middle of a letter
+  to its top and foot, and the same small shadow. So the font file only
+  supplies the letter shapes. The letters are drawn at a size chosen from the
+  window height, so they stay sharp at any resolution.
+- **Spacing**: every letter keeps the width the game gives it, so no line of
+  text changes length. Each letter is fitted across the same columns the
+  game's own letter covers, so a font with other proportions is narrowed or
+  slightly widened letter by letter. The game's font is a regular-weight Times
+  design, which is why Tinos Regular matches it closely.
+- **Languages**: the accented letters of the PAL languages, Polish and
+  Portuguese come from the same font. Russian uses it too unless a Russian font
+  is installed (see `Cyrillic_HD_Font.md`).
+- **Fan-translated discs**: a disc whose letters were repainted keeps its own
+  font, since the built-in one would draw Latin letters over them.
+
 ---
+
+### 5.4 The included hi-res textures
+
+The port ships some textures of its own, redrawn at a higher resolution with
+their material maps (normal, roughness, metal, height). They are packed into
+one file:
+
+    gamedata/hires.dat
+
+- **The setting**: **Load included HiRes textures** on the quick menu's second
+  Graphics page, and **HiRes Textures** on page 2 of the Options screen's PC
+  pages in advanced mode (`builtin_hires` in `config.cfg`). It takes effect at
+  once.
+  - **Off** (`0`): the file is not used.
+  - **Before Tex. Pack** (`1`, the default): an included texture is used unless
+    an installed texture pack replaces the same picture. The pack wins.
+  - **After Tex. Pack** (`2`): an included texture is used over whatever a
+    texture pack put there.
+- **Presets**: with the launcher's presets the setting is off on Original and
+  on (Before Tex. Pack) on every other preset. After Tex. Pack is only ever set
+  by hand, and stays set under any preset but Original.
+- **Your own files come first**: a loose file in `gamedata/load` over the same
+  picture is used instead of the included one, with either setting.
+- **What is inside**: files named exactly as they would be under
+  `gamedata/load`, in the piece form described in section 5.1 ("Replacing one
+  picture of a texture"), each with its `_n`, `_r`, `_m`, `_orm` and `_h` maps.
+  For example `BG/HP1F012/0_160_47_255.png` is the hospital's double door.
+- **Platforms**: the textures and their maps are used on every platform that
+  loads mods. Ray traced reflections of them are Windows only.
+
+For anyone building the port: `pc_port/tools/pack_builtin_hires.py <source
+folder> <output hires.dat>` writes the file from a folder laid out like
+`gamedata/load`.
 
 ## 6. Quick reference
 

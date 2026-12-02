@@ -366,7 +366,7 @@ void Ipd_CloseRangeChunksInit(void) // 0x8003C3AC
     }
 
 #ifdef SH_PC_PORT
-    if (g_WorldEnvWork.isFogEnabled && !g_PcConfig.disableCulling)
+    if (g_WorldEnvWork.isFogEnabled && !PC_CULL_OFF())
 #else
     if (g_WorldEnvWork.isFogEnabled)
 #endif

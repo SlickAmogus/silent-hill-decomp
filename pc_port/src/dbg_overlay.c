@@ -1509,6 +1509,91 @@ static void collvis_render_lines(void)
     glDrawArrays(GL_LINES, 0, nv / 5);
 }
 
+/* One centred line on a black window, presented at once: for a wait at
+ * start-up, before the game has drawn a frame of its own. */
+void DbgOverlay_BootMessage(const char* line)
+{
+    extern SDL_Window* g_window;
+    char      saved[TOAST_MAX][LINE_LEN];
+    int       savedCount = s_toast_count;
+    int       w = 0, h = 0, scale, len;
+    float     x0, y0, clear[4];
+    GLint     vp[4], prevProg, prevTex, prevVao, prevVbo, prevFb, prevSrc, prevDst, prevActive;
+    GLboolean prevDepth, prevBlend, prevScissor;
+
+    SDL_GL_GetDrawableSize(g_window, &w, &h);
+    if (w <= 0 || h <= 0)
+        return;
+
+    /* Saved before the overlay sets itself up: that leaves its own vertex
+     * array, buffer and texture bound, and the renderer's first frame would
+     * draw through them. */
+    glGetIntegerv(GL_VIEWPORT, vp);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prevProg);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prevVao);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &prevVbo);
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFb);
+    glGetIntegerv(GL_BLEND_SRC_RGB, &prevSrc);
+    glGetIntegerv(GL_BLEND_DST_RGB, &prevDst);
+    glGetFloatv(GL_COLOR_CLEAR_VALUE, clear);
+    prevDepth   = glIsEnabled(GL_DEPTH_TEST);
+    prevBlend   = glIsEnabled(GL_BLEND);
+    prevScissor = glIsEnabled(GL_SCISSOR_TEST);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &prevActive);
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevTex);
+
+    if (!s_gl_inited)
+        overlay_gl_init();
+
+    memcpy(saved, s_toast, sizeof(saved));
+    strncpy(s_toast[0], line, LINE_LEN - 1);
+    s_toast[0][LINE_LEN - 1] = 0;
+    s_toast_count = 1;
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, w, h);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_DEPTH_TEST);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glUseProgram(s_prog);
+    glUniform1i(s_u_tex, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindVertexArray(s_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, s_vbo);
+
+    scale = h / 360;
+    if (scale < 2)
+        scale = 2;
+    len = (int)strlen(s_toast[0]);
+    x0  = -(float)(len * GLYPH_W * scale) / (float)w;
+    y0  = (float)(GLYPH_H * scale) / (float)h;
+    toast_build_texture(255);
+    draw_panel(s_toast_tex, x0, y0, x0 + 2.0f * (float)(TOAST_TEX_W * scale) / (float)w,
+               y0 - 2.0f * (float)(TOAST_TEX_H * scale) / (float)h);
+    SDL_GL_SwapWindow(g_window);
+
+    memcpy(s_toast, saved, sizeof(saved));
+    s_toast_count = savedCount;
+
+    glBindBuffer(GL_ARRAY_BUFFER, (GLuint)prevVbo);
+    glBindVertexArray((GLuint)prevVao);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, (GLuint)prevTex);
+    glActiveTexture((GLenum)prevActive);
+    glUseProgram((GLuint)prevProg);
+    glBlendFunc((GLenum)prevSrc, (GLenum)prevDst);
+    if (!prevBlend) glDisable(GL_BLEND);
+    if (prevDepth) glEnable(GL_DEPTH_TEST);
+    if (prevScissor) glEnable(GL_SCISSOR_TEST);
+    glClearColor(clear[0], clear[1], clear[2], clear[3]);
+    glViewport(vp[0], vp[1], vp[2], vp[3]);
+    glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prevFb);
+}
+
 void DbgOverlay_PushLine(const char* line)
 {
     push_console(line);
@@ -2216,6 +2301,7 @@ void DbgOverlay_Render(void)
 
     /* Free camera controls panel, same self-contained-GL arrangement. */
     { extern void Pc_FreeCamHud_Draw(void); Pc_FreeCamHud_Draw(); }
+    { extern void Pc_LocMarkHud_Draw(void); Pc_LocMarkHud_Draw(); }
 
     /* FPS counter (Debug Actions > FPS Display), same GL objects as the panel;
      * drawn before the quick menu so the menu stays on top. */

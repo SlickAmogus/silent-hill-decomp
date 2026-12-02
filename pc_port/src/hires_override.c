@@ -97,6 +97,7 @@ static char* Png_Inflate(const char* buf, int len, int initialSize, int* outLen,
 
 #include "sh_log.h"
 #include "pc_config.h"
+#include "pc_builtin_hires.h"
 
 #include <PsyX/common/glad.h>
 #include <PsyX/PsyX_backend.h>
@@ -130,6 +131,16 @@ static unsigned   g_hiresEntriesGen = 1;
 static int        g_initialized = 0;
 
 static int upload_rgba(GLuint* tex, const unsigned char* rgba, int w, int h, int nearest);
+static void hires_delete_tex(GLuint* tex);
+/* Piece replacements: the set (index + 1) of each pool slot, 0 = none. */
+/* What HiresOverride_PoolSlotPieceSet hands the renderer: the set, with the
+ * slot and palette row it was asked through, which the pack test needs. */
+#define PIECE_REF(set, slot, row) ((set) | ((slot) << 8) | ((row) << 20))
+#define PIECE_REF_SET(ref)        ((ref) & 0xFF)
+#define PIECE_REF_SLOT(ref)       (((ref) >> 8) & 0xFFF)
+#define PIECE_REF_ROW(ref)        (((ref) >> 20) & 0xF)
+static unsigned char g_slotPieceSet[HIRES_POOL_SLOT_MAX];
+extern int           g_PsxPoolPieceSetOut;
 static void bgr555_to_rgba(unsigned short cx, unsigned char* out);
 
 /* Force GL_NEAREST (point) sampling on the next upload(s), set by the font TIM
@@ -344,6 +355,8 @@ typedef struct {
     unsigned short rowH[HIRES_POOL_MAX_ROWS];   /* the shader's footprint clamp */
     unsigned long long rowHash[HIRES_POOL_MAX_ROWS]; /* TexPack_LastComposeHash of each resident row; 0 = unknown */
     unsigned rowTick[HIRES_POOL_MAX_ROWS];      /* pump tick this row was last SAMPLED (LRU key) */
+    unsigned rowGen[HIRES_POOL_MAX_ROWS];       /* bumped on every upload of this row: the ray tracer's
+                                                 * copy of the texture is stale when it differs (pc_rt.c) */
     short  nativeClutX, nativeClutY; /* disc TIM's real CLUT rect origin; -1 = unknown.
                                       * Needed to map ABSOLUTE prim cluts onto slot rows
                                       * (see HiresOverride_RestampValidate). */
@@ -406,7 +419,7 @@ static int pool_array_ready(void)
     if (tex == 0 || glGetError() != GL_NO_ERROR)
     {
         if (tex != 0)
-            glDeleteTextures(1, &tex);
+            hires_delete_tex(&tex);
         SH_DBG("[POOLARRAY] off: the %d-layer array could not be created", s_poolLayerCount);
         s_poolArrayFailed = 1;
         return 0;
@@ -608,7 +621,7 @@ int HiresOverride_EvictColdestPackRow(unsigned minAgeTicks,
     if (bestSlot >= 0)
     {
         PoolSlotEntry* s = &g_poolSlots[bestSlot];
-        glDeleteTextures(1, &s->glTexture[bestRow]);
+        hires_delete_tex(&s->glTexture[bestRow]);
         s->glTexture[bestRow] = 0;
         pool_layer_drop(s, bestRow);
         s->rowHash[bestRow]   = 0;
@@ -660,7 +673,7 @@ int HiresOverride_EvictColdestPackRow(unsigned minAgeTicks,
 
         {
             HiresEntry* e = &g_entries[bestEntry];
-            glDeleteTextures(1, &e->glTexture);
+            hires_delete_tex(&e->glTexture);
             pack_credit(&e->packBytes);
             g_entries[bestEntry] = g_entries[--g_numEntries];
             g_hiresEntriesGen++;
@@ -683,6 +696,30 @@ void HiresOverride_PoolSlotSetNativeClut(int slotId, int clutX, int clutY)
     if (slotId < 0 || slotId >= HIRES_POOL_SLOT_MAX) return;
     g_poolSlots[slotId].nativeClutX = (short)clutX;
     g_poolSlots[slotId].nativeClutY = (short)clutY;
+}
+
+/* The palette a pool slot's texture had on the disc, and that of one of its
+ * rows: what names the texture (the map's texture list knows it by that). */
+int HiresOverride_PoolSlotNativeClut(int slotId, int* clutX, int* clutY)
+{
+    if (!g_initialized || slotId < 0 || slotId >= HIRES_POOL_SLOT_MAX || g_poolSlots[slotId].nativeClutX < 0)
+        return 0;
+    *clutX = g_poolSlots[slotId].nativeClutX;
+    *clutY = g_poolSlots[slotId].nativeClutY;
+    return 1;
+}
+
+int HiresOverride_PoolClutToNative(int clutWord)
+{
+    const int q = ((clutWord >> 6) & 0x3FF) - HIRES_POOL_CLUT_ROW_BASE;
+    int       slotId, cx, cy;
+
+    if (!(clutWord & 0x8000) || q < 0)
+        return -1;
+    slotId = (q / HIRES_POOL_MAX_ROWS) * 64 + (clutWord & 0x3F);
+    if (!HiresOverride_PoolSlotNativeClut(slotId, &cx, &cy))
+        return -1;
+    return (((cy + q % HIRES_POOL_MAX_ROWS) & 0x1FF) << 6) | ((cx >> 4) & 0x3F);
 }
 
 /* A restamped prim clut must encode a BACKED pool slot. The rebase in
@@ -855,6 +892,7 @@ int HiresOverride_PoolSlotRestoreNativeRow(int slotId, int row,
     s->rowW[row]    = (unsigned short)pixW;
     s->rowH[row]    = (unsigned short)h;
     s->rowHash[row] = 0;
+    s->rowGen[row]++;
     s->rowTick[row] = g_hiresTick;
     pack_credit(&s->rowPackBytes[row]); /* native art is not pack-budgeted */
     if (nativePixelW > 0) s->nativeW = nativePixelW;
@@ -1209,7 +1247,7 @@ int HiresOverride_PoolSlotRegister(int slotId,
             {
                 if (ds->glTexture[r2] != 0)
                 {
-                    glDeleteTextures(1, &ds->glTexture[r2]);
+                    hires_delete_tex(&ds->glTexture[r2]);
                     ds->glTexture[r2] = 0;
                 }
                 pool_layer_drop(ds, r2);
@@ -1345,7 +1383,7 @@ int HiresOverride_PoolSlotRegister(int slotId,
     {
         if (s->glTexture[r] != 0)
         {
-            glDeleteTextures(1, &s->glTexture[r]);
+            hires_delete_tex(&s->glTexture[r]);
             s->glTexture[r] = 0;
         }
         pool_layer_drop(s, r);
@@ -1370,7 +1408,7 @@ int HiresOverride_PoolSlotRegister(int slotId,
  * Upscaled replacements (non-nearest) get mipmaps so they don't shimmer at
  * distance the way a raw LINEAR-sampled 4x texture does; native-res decodes
  * stay NEAREST with no mips (PSX-exact). Returns 0 on success. */
-static int upload_rgba(GLuint* tex, const unsigned char* rgba, int w, int h, int nearest)
+static int upload_rgba_raw(GLuint* tex, const unsigned char* rgba, int w, int h, int nearest)
 {
     if (s_forceNearestUpload) nearest = 1; /* font atlas: point-sample, kill gutterless-cell bleed */
     if (rgba == NULL || w <= 0 || h <= 0) return -1;
@@ -1564,7 +1602,7 @@ static int upload_rgba(GLuint* tex, const unsigned char* rgba, int w, int h, int
             if (!recovered)
             {
                 glBindTexture(GL_TEXTURE_2D, 0);
-                glDeleteTextures(1, tex);
+                hires_delete_tex(tex);
                 *tex = 0;
                 return -1;
             }
@@ -1620,7 +1658,7 @@ void HiresOverride_DeleteTexture(unsigned int texture)
     GLuint t = (GLuint)texture;
 
     if (t != 0)
-        glDeleteTextures(1, &t);
+        hires_delete_tex(&t);
 }
 
 unsigned int HiresOverride_CreateTextureRGBA(const unsigned char* rgba, int w, int h)
@@ -1691,8 +1729,256 @@ int HiresOverride_PoolSlotRegisterRGBAKeyed(int slotId, int row,
      * the want that triggered this compose fires again immediately. The
      * lookup's sample stamp lands on `useRow`, which is row 0 while this row is
      * still empty, so it never reaches the row actually being built. */
+    s->rowGen[row]++;
     s->rowTick[row] = g_hiresTick;
     return 0;
+}
+
+/* ---- Texture tool swaps (pc_locmarker.c) ----------------------------------
+ * A pool row the texture tool draws from a texture of its own: the disc art
+ * in place of a replacement, or a picture pasted over it. Named by the TIM it
+ * was made for, since a slot is handed to another TIM when the map changes:
+ * HiresOverride_ToolSwapRebind follows the name. Nothing here runs while the
+ * table is empty. */
+#define TOOL_SWAP_MAX 64
+typedef struct {
+    int      slot, row; /* slot -1: its TIM is not loaded now */
+    GLuint   tex;
+    int      w, h;
+    unsigned serial;
+    unsigned gen;       /* the row's upload count when swapped: all that tells a nameless row is still the same art */
+    char     name[16];
+} ToolSwap;
+static ToolSwap g_toolSwaps[TOOL_SWAP_MAX];
+static int      g_toolSwapCount = 0;
+static unsigned g_toolSwapSerial = 0;
+
+static const ToolSwap* tool_swap_find(int slotId, int row)
+{
+    int i;
+
+    for (i = 0; i < g_toolSwapCount; i++)
+    {
+        if (g_toolSwaps[i].slot == slotId && g_toolSwaps[i].row == row)
+            return &g_toolSwaps[i];
+    }
+    return NULL;
+}
+
+int HiresOverride_ToolSwapCount(void) { return g_toolSwapCount; }
+
+int HiresOverride_ToolSwapActive(int slotId, int row)
+{
+    return tool_swap_find(slotId, row) != NULL;
+}
+
+/* row -1 with slotId -1: every swap. */
+void HiresOverride_ToolSwapClear(int slotId, int row)
+{
+    int i;
+
+    for (i = g_toolSwapCount - 1; i >= 0; i--)
+    {
+        if ((slotId < 0 && row < 0) || (g_toolSwaps[i].slot == slotId && g_toolSwaps[i].row == row))
+        {
+            hires_delete_tex(&g_toolSwaps[i].tex);
+            g_toolSwaps[i] = g_toolSwaps[--g_toolSwapCount];
+        }
+    }
+}
+
+int HiresOverride_ToolSwapSet(int slotId, int row, const unsigned char* rgba, int w, int h)
+{
+    ToolSwap* e = (ToolSwap*)tool_swap_find(slotId, row);
+    GLuint    tex = 0;
+
+    if (slotId < 0 || slotId >= HIRES_POOL_SLOT_MAX || row < 0 || row >= HIRES_POOL_MAX_ROWS)
+        return -1;
+    if (e == NULL && g_toolSwapCount >= TOOL_SWAP_MAX)
+        return -1;
+    if (upload_rgba_raw(&tex, rgba, w, h, (w == g_poolSlots[slotId].nativeW && h == g_poolSlots[slotId].nativeH)) != 0)
+        return -1;
+    if (e == NULL)
+    {
+        e = &g_toolSwaps[g_toolSwapCount++];
+        memset(e, 0, sizeof(*e));
+    }
+    else
+    {
+        hires_delete_tex(&e->tex);
+    }
+    e->slot   = slotId;
+    e->row    = row;
+    e->tex    = tex;
+    e->w      = w;
+    e->h      = h;
+    e->serial = ++g_toolSwapSerial;
+    e->gen    = g_poolSlots[slotId].rowGen[row];
+    strncpy(e->name, TexPackLazy_SlotName(slotId), sizeof(e->name) - 1);
+    return 0;
+}
+
+void HiresOverride_ToolSwapRebind(void)
+{
+    int i, slot;
+
+    for (i = g_toolSwapCount - 1; i >= 0; i--)
+    {
+        ToolSwap* e = &g_toolSwaps[i];
+
+        if (e->name[0] == '\0')
+        {
+            if (g_poolSlots[e->slot].rowGen[e->row] != e->gen)
+            {
+                hires_delete_tex(&e->tex);
+                g_toolSwaps[i] = g_toolSwaps[--g_toolSwapCount];
+            }
+            continue;
+        }
+        if (e->slot >= 0 && strcmp(TexPackLazy_SlotName(e->slot), e->name) == 0)
+            continue;
+        e->slot = -1;
+        for (slot = 0; slot < HIRES_POOL_SLOT_MAX; slot++)
+        {
+            if (strcmp(TexPackLazy_SlotName(slot), e->name) == 0)
+            {
+                e->slot = slot;
+                break;
+            }
+        }
+    }
+}
+
+/* The slot and the row a pool clut word is served from, as the lookup picks it. */
+int HiresOverride_PoolSlotFromClut(int clutWord, int* outSlot, int* outRow)
+{
+    const int q = ((clutWord >> 6) & 0x3FF) - HIRES_POOL_CLUT_ROW_BASE;
+    int       slotId, row;
+
+    if (!(clutWord & 0x8000) || q < 0)
+        return 0;
+    slotId = (q / HIRES_POOL_MAX_ROWS) * 64 + (clutWord & 0x3F);
+    row    = q % HIRES_POOL_MAX_ROWS;
+    if (slotId >= HIRES_POOL_SLOT_MAX)
+        return 0;
+    if (g_poolSlots[slotId].glTexture[row] == 0)
+        row = 0;
+    if (g_poolSlots[slotId].glTexture[row] == 0)
+        return 0;
+    *outSlot = slotId;
+    *outRow  = row;
+    return 1;
+}
+
+/* What a pool row is drawn from right now, read back as RGBA for the caller
+ * to free. NULL where the driver cannot read a texture back (GLES). */
+unsigned char* HiresOverride_PoolRowReadRGBA(int slotId, int row, int* outW, int* outH, int* outNativeW, int* outNativeH)
+{
+    const ToolSwap* sw;
+    PoolSlotEntry*  s;
+    unsigned char*  rgba;
+    GLuint          tex;
+    GLint           prev = 0, prevPack = 4, w = 0, h = 0;
+
+    if (slotId < 0 || slotId >= HIRES_POOL_SLOT_MAX || row < 0 || row >= HIRES_POOL_MAX_ROWS)
+        return NULL;
+    s   = &g_poolSlots[slotId];
+    sw  = tool_swap_find(slotId, row);
+    tex = sw ? sw->tex : s->glTexture[row];
+    if (tex == 0 || glad_glGetTexImage == NULL)
+        return NULL;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev);
+    glGetIntegerv(GL_PACK_ALIGNMENT, &prevPack);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &h);
+    rgba = (w > 0 && h > 0) ? (unsigned char*)malloc((size_t)w * (size_t)h * 4) : NULL;
+    if (rgba != NULL)
+    {
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        glPixelStorei(GL_PACK_ALIGNMENT, prevPack);
+    }
+    glBindTexture(GL_TEXTURE_2D, (GLuint)prev);
+    *outW       = w;
+    *outH       = h;
+    *outNativeW = s->nativeW;
+    *outNativeH = s->nativeH;
+    return rgba;
+}
+
+int HiresOverride_PoolSlotPeek(int clutWord, unsigned* outGlTexture, int* outNativeW, int* outNativeH,
+                               unsigned* outStamp)
+{
+    const int q = ((clutWord >> 6) & 0x3FF) - HIRES_POOL_CLUT_ROW_BASE;
+    const PoolSlotEntry* s;
+    int       slotId, row;
+
+    if (!(clutWord & 0x8000) || q < 0)
+    {
+        return 0;
+    }
+    slotId = (q / HIRES_POOL_MAX_ROWS) * 64 + (clutWord & 0x3F);
+    row    = q % HIRES_POOL_MAX_ROWS;
+    if (slotId >= HIRES_POOL_SLOT_MAX)
+    {
+        return 0;
+    }
+    s = &g_poolSlots[slotId];
+    if (s->glTexture[row] == 0)
+    {
+        row = 0;
+    }
+    if (s->glTexture[row] == 0 || s->nativeW <= 0 || s->nativeH <= 0)
+    {
+        return 0;
+    }
+    *outGlTexture = (unsigned)s->glTexture[row];
+    *outNativeW   = s->nativeW;
+    *outNativeH   = s->nativeH;
+    *outStamp     = s->rowGen[row];
+    if (g_toolSwapCount > 0)
+    {
+        const ToolSwap* sw = tool_swap_find(slotId, row);
+
+        if (sw != NULL)
+        {
+            *outGlTexture = (unsigned)sw->tex;
+            *outStamp     = 0x80000000u | sw->serial;
+        }
+    }
+    return 1;
+}
+
+/* The piece set the renderer would consult for this texture word, or -1. */
+int HiresOverride_PoolSlotPieceSet(int clutWord)
+{
+    const int q = ((clutWord >> 6) & 0x3FF) - HIRES_POOL_CLUT_ROW_BASE;
+    int       slotId;
+
+    if (!(clutWord & 0x8000) || q < 0)
+    {
+        return -1;
+    }
+    slotId = (q / HIRES_POOL_MAX_ROWS) * 64 + (clutWord & 0x3F);
+    if (slotId >= HIRES_POOL_SLOT_MAX || g_slotPieceSet[slotId] == 0)
+    {
+        return -1;
+    }
+    if (g_toolSwapCount > 0)
+    {
+        int row = q % HIRES_POOL_MAX_ROWS;
+
+        if (g_poolSlots[slotId].glTexture[row] == 0)
+        {
+            row = 0;
+        }
+        if (tool_swap_find(slotId, row) != NULL)
+        {
+            return -1;
+        }
+    }
+    return PIECE_REF((int)g_slotPieceSet[slotId] - 1, slotId, q % HIRES_POOL_MAX_ROWS);
 }
 
 int HiresOverride_PoolSlotRegisterRGBA(int slotId, int row,
@@ -1782,6 +2068,7 @@ int HiresOverride_PoolSlotRegisterDdsKeyed(int slotId, int row,
     s->rowH[row] = (unsigned short)h;
     s->nativeW = nativePixelW;
     s->nativeH = nativePixelH;
+    s->rowGen[row]++;
     s->rowTick[row] = g_hiresTick; /* see the RGBA twin */
     return 0;
 }
@@ -1825,7 +2112,7 @@ int HiresOverride_DropVramRect(int vramX, int vramY, int vramW, int vramH,
         return -1;
     if (e->glTexture != 0)
     {
-        glDeleteTextures(1, &e->glTexture);
+        hires_delete_tex(&e->glTexture);
     }
     pack_credit(&e->packBytes);
     *e = g_entries[--g_numEntries];
@@ -2198,7 +2485,7 @@ void HiresOverride_PoolSlotsReset(void)
         {
             if (g_poolSlots[i].glTexture[r] != 0)
             {
-                glDeleteTextures(1, &g_poolSlots[i].glTexture[r]);
+                hires_delete_tex(&g_poolSlots[i].glTexture[r]);
                 g_poolSlots[i].glTexture[r] = 0;
                 if (r == 0) live++;
             }
@@ -2233,7 +2520,7 @@ void HiresOverride_CharaPoolSlotReset(int slotId)
         {
             if (g_poolSlots[a].glTexture[r] != 0)
             {
-                glDeleteTextures(1, &g_poolSlots[a].glTexture[r]);
+                hires_delete_tex(&g_poolSlots[a].glTexture[r]);
                 g_poolSlots[a].glTexture[r] = 0;
             }
             pool_layer_drop(&g_poolSlots[a], r);
@@ -2278,7 +2565,7 @@ void HiresOverride_InvalidateVramRect(int x, int y, int w, int h)
             }
             if (e->glTexture != 0)
             {
-                glDeleteTextures(1, &e->glTexture);
+                hires_delete_tex(&e->glTexture);
             }
             pack_credit(&e->packBytes);
             g_entries[i] = g_entries[--g_numEntries];
@@ -2367,6 +2654,22 @@ unsigned int HiresOverride_LookupByTpageClut(int tpage, int clut,
                     if (outOffsetY)      *outOffsetY      = 0;
                     if (outHiresW)       *outHiresW       = s->rowW[useRow];
                     if (outHiresH)       *outHiresH       = s->rowH[useRow];
+                    g_PsxPoolPieceSetOut = (g_slotPieceSet[slotId] != 0)
+                                               ? PIECE_REF((int)g_slotPieceSet[slotId] - 1, slotId, useRow)
+                                               : -1;
+                    if (g_toolSwapCount > 0)
+                    {
+                        const ToolSwap* sw = tool_swap_find(slotId, useRow);
+
+                        if (sw != NULL)
+                        {
+                            g_PsxPoolLayerOut    = -1;
+                            g_PsxPoolPieceSetOut = -1;
+                            if (outHiresW) *outHiresW = sw->w;
+                            if (outHiresH) *outHiresH = sw->h;
+                            return (unsigned int)sw->tex;
+                        }
+                    }
                     return (unsigned int)tex;
                 }
             }
@@ -2484,4 +2787,561 @@ void HiresOverride_LogStats(void)
                e->originalBitDepth, e->clutX, e->clutY,
                e->hiresW, e->hiresH, (unsigned)e->glTexture);
     }
+}
+
+/* ---- PBR companions of loose replacements ---------------------------------
+ * A loose replacement "X.png" may ship "X_n.png" (tangent-space normal map,
+ * OpenGL convention: green up) and "X_orm.png" (R occlusion, G roughness,
+ * B metal). They are read while the colour image registers (between
+ * HiresOverride_PbrBegin and HiresOverride_PbrEnd) and follow every GL texture
+ * that registration uploads; the renderer asks for them by that texture.
+ * With no companion anywhere the table stays empty and the lookup returns at
+ * once, so nothing changes for anyone without them. */
+#define PBR_TABLE 1024
+typedef struct { GLuint color, nrm, orm; int height; } PbrLink;
+static PbrLink s_pbr[PBR_TABLE];
+static int     s_pbrCount = 0;
+
+static struct
+{
+    int            active;
+    unsigned char* rgba[2];
+    int            w[2], h[2];
+    GLuint         tex[2];
+    int            height; /* the normal map's alpha carries a height map */
+} s_pbrPending;
+
+extern FILE* Pc_LooseFOpen(const char* path, const char* mode);
+
+/* A path under this prefix names a file of the port's own set (hires.dat)
+ * instead of one on disk; the rest is its name there. */
+#define BUILTIN_PREFIX "builtin:"
+
+static unsigned char* pbr_read(const char* path, int* w, int* h)
+{
+    FILE*          f;
+    long           sz;
+    unsigned char* buf;
+    unsigned char* rgba = NULL;
+    int            comp = 0;
+
+    if (strncmp(path, BUILTIN_PREFIX, sizeof(BUILTIN_PREFIX) - 1) == 0)
+    {
+        sz  = 0;
+        buf = PcBuiltinHires_Read(path + sizeof(BUILTIN_PREFIX) - 1, &sz);
+        if (buf != NULL)
+            rgba = stbi_load_from_memory(buf, (int)sz, w, h, &comp, 4);
+        free(buf);
+        return rgba;
+    }
+    f = Pc_LooseFOpen(path, "rb");
+    if (f == NULL)
+        return NULL;
+    fseek(f, 0, SEEK_END);
+    sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    buf = (sz > 0 && sz < 64 * 1024 * 1024) ? (unsigned char*)malloc((size_t)sz) : NULL;
+    if (buf != NULL && fread(buf, 1, (size_t)sz, f) == (size_t)sz)
+        rgba = stbi_load_from_memory(buf, (int)sz, w, h, &comp, 4);
+    free(buf);
+    fclose(f);
+    if (rgba == NULL)
+        SH_DBG("[PBR] %s: unreadable", path);
+    return rgba;
+}
+
+static int pbr_slot(GLuint color)
+{
+    int i = (int)((color * 2654435761u) % PBR_TABLE), n;
+    for (n = 0; n < PBR_TABLE; n++, i = (i + 1) % PBR_TABLE)
+        if (s_pbr[i].color == color || s_pbr[i].color == 0)
+            return i;
+    return -1;
+}
+
+static int pbr_shared(GLuint t)
+{
+    int i;
+    for (i = 0; i < PBR_TABLE; i++)
+        if (s_pbr[i].color != 0 && (s_pbr[i].nrm == t || s_pbr[i].orm == t))
+            return 1;
+    return 0;
+}
+
+/* Removes color's link, re-seating the probe run after it, and frees a map
+ * nothing else uses (one image's maps are shared by all its palette rows). */
+static void pbr_drop(GLuint color)
+{
+    int    i, j;
+    GLuint t[2];
+
+    if (s_pbrCount == 0 || color == 0)
+        return;
+    i = pbr_slot(color);
+    if (i < 0 || s_pbr[i].color != color)
+        return;
+    t[0] = s_pbr[i].nrm;
+    t[1] = s_pbr[i].orm;
+    s_pbr[i].color = 0;
+    s_pbrCount--;
+    for (j = (i + 1) % PBR_TABLE; s_pbr[j].color != 0; j = (j + 1) % PBR_TABLE)
+    {
+        PbrLink e = s_pbr[j];
+        int     k;
+        s_pbr[j].color = 0;
+        k = pbr_slot(e.color);
+        s_pbr[k] = e;
+    }
+    for (j = 0; j < 2; j++)
+        if (t[j] != 0 && !(s_pbrPending.active && (t[j] == s_pbrPending.tex[0] || t[j] == s_pbrPending.tex[1])) &&
+            !pbr_shared(t[j]))
+            glDeleteTextures(1, &t[j]);
+}
+
+static void hires_delete_tex(GLuint* tex)
+{
+    pbr_drop(*tex);
+    glDeleteTextures(1, tex);
+}
+
+static void pbr_attach(GLuint color)
+{
+    int i, k;
+
+    for (k = 0; k < 2; k++)
+        if (s_pbrPending.rgba[k] != NULL && s_pbrPending.tex[k] == 0 &&
+            upload_rgba_raw(&s_pbrPending.tex[k], s_pbrPending.rgba[k], s_pbrPending.w[k], s_pbrPending.h[k], 0) != 0)
+            s_pbrPending.tex[k] = 0;
+    if (s_pbrPending.tex[0] == 0 && s_pbrPending.tex[1] == 0)
+        return;
+    if (s_pbrCount >= PBR_TABLE - 1)
+    {
+        SH_DBG("[PBR] table full, %u keeps no maps", (unsigned)color);
+        return;
+    }
+    i = pbr_slot(color);
+    if (s_pbr[i].color == 0)
+        s_pbrCount++;
+    s_pbr[i].color = color;
+    s_pbr[i].nrm    = s_pbrPending.tex[0];
+    s_pbr[i].orm    = s_pbrPending.tex[1];
+    s_pbr[i].height = (s_pbrPending.tex[0] != 0) ? s_pbrPending.height : 0;
+}
+
+static int upload_rgba(GLuint* tex, const unsigned char* rgba, int w, int h, int nearest)
+{
+    int rc = upload_rgba_raw(tex, rgba, w, h, nearest);
+    if (rc == 0)
+    {
+        /* New content under a name that had maps: they belonged to the old. */
+        pbr_drop(*tex);
+        if (s_pbrPending.active)
+            pbr_attach(*tex);
+    }
+    return rc;
+}
+
+void HiresOverride_PbrBegin(const char* colorPath)
+{
+    static const char* suffix[2] = { "_n.png", "_orm.png" };
+    char               stem[256], path[280];
+    const char*        dot;
+    const char*        slash;
+    int                k;
+
+    HiresOverride_PbrEnd();
+    if (colorPath == NULL)
+        return;
+    snprintf(stem, sizeof(stem), "%s", colorPath);
+    dot   = strrchr(stem, '.');
+    slash = strrchr(stem, '/');
+    if (dot != NULL && (slash == NULL || dot > slash))
+        stem[dot - stem] = '\0';
+    for (k = 0; k < 2; k++)
+    {
+        snprintf(path, sizeof(path), "%s%s", stem, suffix[k]);
+        s_pbrPending.rgba[k] = pbr_read(path, &s_pbrPending.w[k], &s_pbrPending.h[k]);
+        if (s_pbrPending.rgba[k] != NULL)
+            SH_DBG("[PBR] %s (%dx%d)", path, s_pbrPending.w[k], s_pbrPending.h[k]);
+    }
+    /* Plain grey maps in place of the packed one: "_r.png" roughness (white =
+     * rough) and "_m.png" metal (white = metal). Occlusion is then none, a
+     * missing roughness is fully rough and a missing metal is none. */
+    if (s_pbrPending.rgba[1] == NULL)
+    {
+        int            rw = 0, rh = 0, mw = 0, mh = 0, x, y;
+        unsigned char* rough;
+        unsigned char* metal;
+
+        snprintf(path, sizeof(path), "%s_r.png", stem);
+        rough = pbr_read(path, &rw, &rh);
+        if (rough != NULL)
+            SH_DBG("[PBR] %s (%dx%d)", path, rw, rh);
+        snprintf(path, sizeof(path), "%s_m.png", stem);
+        metal = pbr_read(path, &mw, &mh);
+        if (metal != NULL)
+            SH_DBG("[PBR] %s (%dx%d)", path, mw, mh);
+        if (rough != NULL || metal != NULL)
+        {
+            const int      ow  = (rough != NULL) ? rw : mw;
+            const int      oh  = (rough != NULL) ? rh : mh;
+            unsigned char* orm = (unsigned char*)malloc((size_t)ow * (size_t)oh * 4);
+
+            for (y = 0; orm != NULL && y < oh; y++)
+            {
+                for (x = 0; x < ow; x++)
+                {
+                    unsigned char* o = &orm[(y * ow + x) * 4];
+
+                    o[0] = 255;
+                    o[1] = (rough != NULL) ? rough[(y * ow + x) * 4] : 255;
+                    o[2] = (metal != NULL) ? metal[(((y * mh) / oh) * mw + (x * mw) / ow) * 4] : 0;
+                    o[3] = 255;
+                }
+            }
+            s_pbrPending.rgba[1] = orm;
+            s_pbrPending.w[1]    = ow;
+            s_pbrPending.h[1]    = oh;
+        }
+        if (rough != NULL)
+            stbi_image_free(rough);
+        if (metal != NULL)
+            stbi_image_free(metal);
+    }
+    /* A height map (_h.png, white = raised) rides in the alpha of the normal
+     * map, so parallax costs no texture unit of its own: resampled to the
+     * normal map's size, or under a flat normal map where there is none. A
+     * normal map without one is opaque, which the shader reads as no relief. */
+    s_pbrPending.height = 0;
+    {
+        int            hw = 0, hh = 0, x, y;
+        unsigned char* hgt;
+
+        snprintf(path, sizeof(path), "%s_h.png", stem);
+        hgt = pbr_read(path, &hw, &hh);
+        if (hgt != NULL && s_pbrPending.rgba[0] == NULL)
+        {
+            s_pbrPending.rgba[0] = (unsigned char*)malloc((size_t)hw * (size_t)hh * 4);
+            s_pbrPending.w[0]    = hw;
+            s_pbrPending.h[0]    = hh;
+            for (x = 0; s_pbrPending.rgba[0] != NULL && x < hw * hh; x++)
+            {
+                s_pbrPending.rgba[0][x * 4 + 0] = 128;
+                s_pbrPending.rgba[0][x * 4 + 1] = 128;
+                s_pbrPending.rgba[0][x * 4 + 2] = 255;
+            }
+        }
+        if (s_pbrPending.rgba[0] != NULL)
+        {
+            const int nw = s_pbrPending.w[0], nh = s_pbrPending.h[0];
+
+            for (y = 0; y < nh; y++)
+            {
+                for (x = 0; x < nw; x++)
+                {
+                    s_pbrPending.rgba[0][(y * nw + x) * 4 + 3] =
+                        (hgt != NULL) ? hgt[(((y * hh) / nh) * hw + (x * hw) / nw) * 4] : 255;
+                }
+            }
+            if (hgt != NULL)
+            {
+                s_pbrPending.height = 1;
+                SH_DBG("[PBR] %s (%dx%d)", path, hw, hh);
+            }
+        }
+        if (hgt != NULL)
+            stbi_image_free(hgt);
+    }
+    s_pbrPending.active = (s_pbrPending.rgba[0] != NULL || s_pbrPending.rgba[1] != NULL);
+}
+
+void HiresOverride_PbrEnd(void)
+{
+    int k;
+    for (k = 0; k < 2; k++)
+    {
+        free(s_pbrPending.rgba[k]);
+        s_pbrPending.rgba[k] = NULL;
+        /* Uploaded but attached to nothing (the colour image failed). */
+        if (s_pbrPending.tex[k] != 0 && !pbr_shared(s_pbrPending.tex[k]))
+            glDeleteTextures(1, &s_pbrPending.tex[k]);
+        s_pbrPending.tex[k] = 0;
+    }
+    s_pbrPending.active = 0;
+}
+
+int HiresOverride_PbrLookup(unsigned int color, unsigned int* nrm, unsigned int* orm)
+{
+    int i;
+    if (s_pbrCount == 0 || color == 0)
+        return 0;
+    i = pbr_slot(color);
+    if (i < 0 || s_pbr[i].color != color)
+        return 0;
+    *nrm = s_pbr[i].nrm;
+    *orm = s_pbr[i].orm;
+    return 1;
+}
+
+/* 1 when this normal map carries a height map in its alpha. Asked once per
+ * draw call that has maps at all. */
+int HiresOverride_PbrHasHeight(unsigned int nrm)
+{
+    int i;
+
+    if (s_pbrCount == 0 || nrm == 0)
+        return 0;
+    for (i = 0; i < PBR_TABLE; i++)
+    {
+        if (s_pbr[i].color != 0 && s_pbr[i].nrm == nrm)
+            return s_pbr[i].height;
+    }
+    return 0;
+}
+
+/* ---- Piece replacements ----------------------------------------------------
+ * A disc texture is a page of unrelated pictures (a door, floor tiles, a
+ * poster). A folder named after the TIM, beside it in gamedata/load, replaces
+ * them one at a time: <x0>_<y0>_<x1>_<y1>.png is the picture in that texel
+ * rectangle of the page, at any size, with its own _n / _orm maps. Each is a
+ * texture of its own, loaded the first time a polygon inside its rectangle is
+ * drawn, so a page nobody made pieces for costs nothing. */
+#include <dirent.h>
+
+#define PIECE_SET_MAX 48
+#define PIECE_MAX     96
+typedef struct {
+    short          x0, y0, x1, y1;
+    GLuint         tex;
+    unsigned short w, h;
+    char           state; /* 0 not loaded yet, 1 loaded, 2 unreadable */
+    char           builtin; /* from the port's own set, not gamedata/load */
+    unsigned short packKnown, packCovers; /* per palette row: asked / a pack replaces it */
+} Piece;
+typedef struct {
+    char  dir[112];
+    char  rel[64]; /* dir below gamedata/load: the folder's name in the port's own set */
+    int   count;
+    Piece p[PIECE_MAX];
+} PieceSet;
+
+static int piece_parse(const char* name, int* x0, int* y0, int* x1, int* y1)
+{
+    char rest[16];
+
+    return sscanf(name, "%d_%d_%d_%d%15s", x0, y0, x1, y1, rest) == 5 &&
+           (strcmp(rest, ".png") == 0 || strcmp(rest, ".PNG") == 0) && *x0 >= 0 && *y0 >= 0 && *x1 >= *x0 &&
+           *y1 >= *y0 && *x1 < 1024 && *y1 < 1024;
+}
+static PieceSet* g_pieceSets[PIECE_SET_MAX];
+
+static void piece_set_free(int idx)
+{
+    PieceSet* ps = g_pieceSets[idx];
+    int       i;
+
+    if (ps == NULL)
+        return;
+    for (i = 0; i < ps->count; i++)
+    {
+        if (ps->p[i].tex != 0)
+            hires_delete_tex(&ps->p[i].tex);
+    }
+    free(ps);
+    g_pieceSets[idx] = NULL;
+}
+
+/* dir: "gamedata/load/BG/HP1F012" (the TIM's path without its extension), or
+ * NULL for a slot that takes no pieces. Called at every registration of the
+ * slot, so a slot handed to another TIM drops the old set. */
+void HiresOverride_PoolSlotSetPieces(int slotId, const char* dir)
+{
+    DIR*           d;
+    struct dirent* e;
+    PieceSet*      ps;
+    const char*    rel;
+    size_t         rlen;
+    int            i, idx = -1, old, nBuiltin;
+
+    if (slotId < 0 || slotId >= HIRES_POOL_SLOT_MAX)
+        return;
+    old = (int)g_slotPieceSet[slotId] - 1;
+    g_slotPieceSet[slotId] = 0;
+    if (dir != NULL)
+    {
+        for (i = 0; i < PIECE_SET_MAX; i++)
+        {
+            if (g_pieceSets[i] != NULL && strcmp(g_pieceSets[i]->dir, dir) == 0)
+                idx = i;
+        }
+    }
+    if (old >= 0 && old != idx)
+    {
+        for (i = 0; i < HIRES_POOL_SLOT_MAX; i++)
+        {
+            if ((int)g_slotPieceSet[i] - 1 == old)
+                break;
+        }
+        if (i == HIRES_POOL_SLOT_MAX)
+            piece_set_free(old);
+    }
+    if (dir == NULL)
+        return;
+    if (idx >= 0)
+    {
+        g_slotPieceSet[slotId] = (unsigned char)(idx + 1);
+        return;
+    }
+    rel  = (strncmp(dir, "gamedata/load/", 14) == 0) ? dir + 14 : dir;
+    rlen = strlen(rel);
+    nBuiltin = PcBuiltinHires_Count();
+    d    = g_PcConfig.allowLooseFiles ? opendir(dir) : NULL;
+    if (d == NULL && nBuiltin == 0)
+        return;
+    ps = (PieceSet*)calloc(1, sizeof(PieceSet));
+    while (ps != NULL && d != NULL && (e = readdir(d)) != NULL && ps->count < PIECE_MAX)
+    {
+        int x0, y0, x1, y1;
+
+        if (piece_parse(e->d_name, &x0, &y0, &x1, &y1))
+        {
+            Piece* pc = &ps->p[ps->count++];
+
+            pc->x0 = (short)x0;
+            pc->y0 = (short)y0;
+            pc->x1 = (short)x1;
+            pc->y1 = (short)y1;
+        }
+    }
+    if (d != NULL)
+        closedir(d);
+    /* The port's own pieces go after the player's: the first piece that holds
+     * a polygon wins, so a loose file over the same picture comes first. They
+     * are listed whatever the setting says, which is read at draw time. */
+    for (i = 0; ps != NULL && i < nBuiltin && ps->count < PIECE_MAX; i++)
+    {
+        const char* name = PcBuiltinHires_Name(i);
+        int         x0, y0, x1, y1;
+        size_t      k;
+
+        for (k = 0; k < rlen && name[k] != '\0'; k++)
+        {
+            const int a = (name[k] >= 'a' && name[k] <= 'z') ? name[k] - 32 : name[k];
+            const int b = (rel[k] >= 'a' && rel[k] <= 'z') ? rel[k] - 32 : rel[k];
+
+            if (a != b)
+                break;
+        }
+        if (k == rlen && name[k] == '/' && strchr(name + k + 1, '/') == NULL &&
+            piece_parse(name + k + 1, &x0, &y0, &x1, &y1))
+        {
+            Piece* pc = &ps->p[ps->count++];
+
+            pc->x0      = (short)x0;
+            pc->y0      = (short)y0;
+            pc->x1      = (short)x1;
+            pc->y1      = (short)y1;
+            pc->builtin = 1;
+        }
+    }
+    if (ps == NULL || ps->count == 0)
+    {
+        free(ps);
+        return;
+    }
+    for (i = 0; i < PIECE_SET_MAX && g_pieceSets[i] != NULL; i++)
+    {
+    }
+    if (i == PIECE_SET_MAX)
+    {
+        free(ps);
+        SH_DBG("[PIECES] %s: too many textures with pieces loaded at once", dir);
+        return;
+    }
+    snprintf(ps->dir, sizeof(ps->dir), "%s", dir);
+    snprintf(ps->rel, sizeof(ps->rel), "%s", rel);
+    g_pieceSets[i]         = ps;
+    g_slotPieceSet[slotId] = (unsigned char)(i + 1);
+    SH_DBG("[PIECES] %s: %d piece replacement(s)", dir, ps->count);
+}
+
+/* The piece a polygon is drawn from, by the texel box of its UVs, or 0. A
+ * polygon's far edge may name the last texel or the one past it. */
+unsigned int HiresOverride_PieceLookup(int setIdx, int u0, int v0, int u1, int v1,
+                                       int* outNativeW, int* outNativeH, int* outOffsetX, int* outOffsetY,
+                                       int* outHiresW, int* outHiresH)
+{
+    PieceSet* ps;
+    int       i;
+    const int slotId = (setIdx >= 0) ? PIECE_REF_SLOT(setIdx) : 0;
+    const int row    = (setIdx >= 0) ? PIECE_REF_ROW(setIdx) : 0;
+
+    if (setIdx < 0)
+        return 0;
+    setIdx = PIECE_REF_SET(setIdx);
+    if (setIdx >= PIECE_SET_MAX || (ps = g_pieceSets[setIdx]) == NULL)
+        return 0;
+    for (i = 0; i < ps->count; i++)
+    {
+        Piece* pc = &ps->p[i];
+
+        if (u0 < pc->x0 || v0 < pc->y0 || u1 > pc->x1 + 1 || v1 > pc->y1 + 1 || pc->state == 2)
+            continue;
+        if (pc->builtin)
+        {
+            const int mode = PcBuiltinHires_Mode();
+
+            if (mode == PC_BUILTIN_HIRES_OFF)
+                continue;
+            if (mode == PC_BUILTIN_HIRES_BEFORE_PACK)
+            {
+                /* Asked once per palette row: the answer hashes the texture. */
+                if (!(pc->packKnown & (1u << row)))
+                {
+                    pc->packKnown |= (unsigned short)(1u << row);
+                    if (TexPackLazy_PackCoversRect(slotId, row, pc->x0, pc->y0, pc->x1, pc->y1))
+                        pc->packCovers |= (unsigned short)(1u << row);
+                }
+                if (pc->packCovers & (1u << row))
+                    continue;
+            }
+        }
+        if (pc->state == 0)
+        {
+            char           path[176];
+            int            w = 0, h = 0;
+            unsigned char* rgba;
+
+            if (pc->builtin)
+                snprintf(path, sizeof(path), BUILTIN_PREFIX "%s/%d_%d_%d_%d.png", ps->rel, pc->x0, pc->y0, pc->x1,
+                         pc->y1);
+            else
+                snprintf(path, sizeof(path), "%s/%d_%d_%d_%d.png", ps->dir, pc->x0, pc->y0, pc->x1, pc->y1);
+            rgba      = pbr_read(path, &w, &h);
+            pc->state = 2;
+            if (rgba != NULL)
+            {
+                HiresOverride_PbrBegin(path);
+                if (upload_rgba(&pc->tex, rgba, w, h, (w == pc->x1 - pc->x0 + 1 && h == pc->y1 - pc->y0 + 1)) == 0)
+                {
+                    pc->w     = (unsigned short)w;
+                    pc->h     = (unsigned short)h;
+                    pc->state = 1;
+                    SH_DBG("[PIECES] loaded %s (%dx%d)", path, w, h);
+                }
+                HiresOverride_PbrEnd();
+                stbi_image_free(rgba);
+            }
+            if (pc->state != 1)
+                continue;
+        }
+        *outNativeW = pc->x1 - pc->x0 + 1;
+        *outNativeH = pc->y1 - pc->y0 + 1;
+        *outOffsetX = -pc->x0;
+        *outOffsetY = -pc->y0;
+        *outHiresW  = pc->w;
+        *outHiresH  = pc->h;
+        return (unsigned int)pc->tex;
+    }
+    return 0;
 }

@@ -51,6 +51,7 @@ jobs:
             mingw-w64-x86_64-SDL2
             mingw-w64-x86_64-openal
             mingw-w64-x86_64-libjpeg-turbo
+            mingw-w64-x86_64-vulkan-headers
 
       # Headers only, pinned: ffmpeg is loaded at runtime and its DLLs are carried
       # from the official release (realtime_publish.py), which ships FFmpeg 8

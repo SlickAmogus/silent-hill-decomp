@@ -55,6 +55,7 @@ static s16 Pc_OverlayQuadHalfW(void)
 #include "main/rng.h"
 #ifdef SH_PC_PORT
 #include <stdio.h>
+#include <math.h>
 #include <stdlib.h>
 #include "sh_log.h"
 #include <SDL_timer.h>
@@ -623,12 +624,14 @@ void Gfx_2dEffectsDraw(void) // 0x800550D0
     {
         extern int     g_PsyX_UsePerPixelFlashlight;
         extern int     g_PsyX_FlashlightActive;
+        extern int     g_PsyX_FlashlightPoint;
         extern float   g_PsyX_FlashlightPos[3];
         extern float   g_PsyX_FlashlightShadowPos[3];
         extern float   g_PsyX_FlashlightDir[3];
         extern float   g_PsyX_FlashlightColor[3];
         extern VECTOR3 g_PcFlashlightShadowWorld;
         extern int     Pc_ScriptOwnsShot(void);
+        extern int     Pc_Match_Lit(void);
 
         /* Gate on Harry's actual flashlight state (== what Game_FlashlightIsOn
          * returns). field_0==1 is only the room's dynamic-light mode (on even
@@ -684,7 +687,16 @@ void Gfx_2dEffectsDraw(void) // 0x800550D0
             s_prevDim = dimOn;
         }
 
-        if (dimOn)
+        /* With ray-traced reflections on, the lamp's place and aim are set
+         * for the classic light too: a mirror shows the lamp whichever light
+         * is in use. */
+        extern int g_PsyX_UseRtReflections;
+        extern int g_PsyX_RtLampOn;
+        int        lampOn = g_SysWork.field_2388.isFlashlightOn_15 && !Pc_ScriptOwnsShot() && roomLit &&
+                            (g_PsyX_UsePerPixelFlashlight || g_PsyX_UseRtReflections);
+
+        g_PsyX_RtLampOn = lampOn;
+        if (lampOn)
         {
             s32 lx = Q12_TO_Q8(g_WorldEnvWork.field_60.vx);
             s32 ly = Q12_TO_Q8(g_WorldEnvWork.field_60.vy);
@@ -745,11 +757,54 @@ void Gfx_2dEffectsDraw(void) // 0x800550D0
                 }
             }
 
-            g_PsyX_FlashlightActive = 1;
+            g_PsyX_FlashlightActive = dimOn ? 1 : 0;
+            g_PsyX_FlashlightPoint  = 0;
+        }
+        /* The match Harry lights in the alley (map effects flag bit 3, the one
+         * that draws its flame, func_8003E740). The game lights the alley from
+         * his chest, per vertex; with the per-pixel light on, the flame itself
+         * is the light: a small warm source at the sprite's place in his right
+         * hand, wavering as a flame does. The ray tracer, when on, shadows it. */
+        /* The match the player takes out themselves (pc_match.c) dims the
+         * scene as the flashlight's cone does, so it keeps the cone's gates. */
+        else if (g_PsyX_UsePerPixelFlashlight &&
+                 (g_SysWork.field_2388.field_154.effectsInfo_0.field_0.s_field_0.field_0 & (1 << 3)) &&
+                 (!Pc_Match_Lit() || (roomLit && !Pc_ScriptOwnsShot())))
+        {
+            static float t = 0.0f;
+            MATRIX       hand;
+            float        flicker;
+            int          k;
+            const float  local[3] = { 1.0f, -7.0f, 33.0f };
+
+            t += (float)g_DeltaTime / 4096.0f;
+            flicker = 0.86f + 0.08f * sinf(t * 13.0f) + 0.06f * sinf(t * 29.3f + 1.7f);
+
+            Vw_CoordToViewSpaceMatrix(&g_SysWork.playerBoneCoords[HarryBone_RightHand], &hand);
+            for (k = 0; k < 3; k++)
+            {
+                g_PsyX_FlashlightPos[k] = ((float)hand.m[k][0] * local[0] + (float)hand.m[k][1] * local[1] +
+                                           (float)hand.m[k][2] * local[2]) / 4096.0f + (float)hand.t[k];
+            }
+            g_PsyX_FlashlightPos[0] += 1.5f * sinf(t * 17.0f);
+            g_PsyX_FlashlightPos[1] += 1.5f * sinf(t * 23.0f + 0.9f);
+            for (k = 0; k < 3; k++)
+            {
+                g_PsyX_FlashlightShadowPos[k] = g_PsyX_FlashlightPos[k];
+            }
+            g_PsyX_FlashlightDir[0]   = 0.0f;
+            g_PsyX_FlashlightDir[1]   = 0.0f;
+            g_PsyX_FlashlightDir[2]   = 1.0f;
+            g_PsyX_FlashlightColor[0] = 1.50f * flicker;
+            g_PsyX_FlashlightColor[1] = 1.02f * flicker;
+            g_PsyX_FlashlightColor[2] = 0.58f * flicker;
+            g_PsyX_FlashlightActive   = 1;
+            g_PsyX_FlashlightPoint    = 1;
         }
         else
         {
             g_PsyX_FlashlightActive = 0;
+            g_PsyX_FlashlightPoint  = 0;
         }
     }
 #endif
@@ -3170,7 +3225,7 @@ void Gfx_MeshDraw(s_MeshHeader* meshHdr, s_GteScratchData* scratchData, GsOT_TAG
             : (float)psxHalfW) / (g_PsxWorldHScale > 0.01f ? g_PsxWorldHScale : 1.0f);
         s32 halfW = (s32)(visibleHalfW + 64.5f); /* generous by policy */
         if (halfW < psxHalfW) halfW = psxHalfW;
-        if (g_PcConfig.disableCulling) halfW = 0x3FFF;
+        if (PC_CULL_OFF()) halfW = 0x3FFF;
         scratchData->field_380.s_0.field_0 = halfW;
     }
 #else
@@ -4446,7 +4501,7 @@ void func_80059E34(u32 arg0, s_MeshHeader* meshHdr, s_GteScratchData* scratchDat
             : (float)psxHalfW) / (g_PsxWorldHScale > 0.01f ? g_PsxWorldHScale : 1.0f);
         s32 halfW = (s32)(visibleHalfW + 64.5f); /* generous by policy */
         if (halfW < psxHalfW) halfW = psxHalfW;
-        if (g_PcConfig.disableCulling) halfW = 0x3FFF;
+        if (PC_CULL_OFF()) halfW = 0x3FFF;
         scratchData->field_380.s_0.field_0 = halfW;
     }
 #else

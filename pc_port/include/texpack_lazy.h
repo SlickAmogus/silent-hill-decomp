@@ -80,6 +80,11 @@ void TexPackLazy_MapReset(void);
  * free. Main thread only: the only paths in are ApplyHiresOverride and the
  * ShouldDropForClut discriminator, both under DrawOTag. */
 void TexPackLazy_NoteWanted(int slotId, int row);
+/* For the texture tool: the TIM a slot holds the disc art of ("" = none kept),
+ * and one palette row of that art as RGBA (caller frees). */
+const char*    TexPackLazy_SlotName(int slotId);
+int            TexPackLazy_PackCoversRect(int slotId, int row, int x0, int y0, int x1, int y1);
+unsigned char* TexPackLazy_NativeRowRGBA(int slotId, int row, int* outW, int* outH);
 
 /* Put a row the LRU evictor just freed back to correct NATIVE art (expanded
  * from this slot's retained TIM blocks) and clear its resolved bit so a later

@@ -23,7 +23,7 @@ extern float g_PsxWorldVScale, g_PsxWorldVShift;
  * class has eventually shown up on screen after some view change. And the
  * culling master toggle (g_PcConfig.disableCulling) bypasses screen-edge
  * culling entirely, as its name promises. */
-#define SH_CULL_LOOSE (g_PcConfig.disableCulling ? 8192 : 64)
+#define SH_CULL_LOOSE (PC_CULL_OFF() ? 8192 : 64)
 #define SH_VCULL_HALF_H     ((s32)((float)(g_GameWork.gsScreenHeight >> 1) * (g_PsxWorldVScale > 1.0f ? g_PsxWorldVScale : 1.0f)            + (g_PsxWorldVShift < 0.0f ? -g_PsxWorldVShift : g_PsxWorldVShift) + 0.5f) + SH_CULL_LOOSE)
 #endif
 

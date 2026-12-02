@@ -56,3 +56,4 @@ pc_port/launcher/**/bin/
 # pc_port/docs/Render_Backends.md for where to get a build (and which builds
 # actually contain the Vulkan backend).
 pc_port/angle/
+pc_port/hires_src/

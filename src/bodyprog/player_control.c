@@ -895,6 +895,29 @@ bool func_80071620(u32 animStatus, s_SubCharacter* player, s32 keyframeIdx, e_Sf
 }
 
 #ifdef SH_PC_PORT
+/* The held-light arm pose (lighter, match), applied with the weight the match
+ * eases it in and out with. Each turn is relative to the animated arm, so a
+ * part of it is that much of the way to the held pose. */
+extern s32 Pc_Match_ArmWeight(void);
+
+static s32 Pc_MatchArmWeight(void)
+{
+    return Pc_Match_ArmWeight();
+}
+
+static void Pc_MatchArmPose(void)
+{
+    const s32 w = Pc_Match_ArmWeight();
+
+#define PC_ARM(a) ((q3_12)(((s32)(a) * w) >> 12))
+    func_80044F14(&g_SysWork.playerBoneCoords[HarryBone_RightUpperArm], PC_ARM(Q12_ANGLE(0.0f)),   PC_ARM(Q12_ANGLE(63.3f)), PC_ARM(Q12_ANGLE(-8.8f)));
+    func_80044F14(&g_SysWork.playerBoneCoords[HarryBone_RightForearm],  PC_ARM(Q12_ANGLE(-14.1f)), PC_ARM(Q12_ANGLE(22.5f)), PC_ARM(Q12_ANGLE(-30.8f)));
+    func_80044F14(&g_SysWork.playerBoneCoords[HarryBone_RightHand],     PC_ARM(Q12_ANGLE(13.2f)),  PC_ARM(Q12_ANGLE(0.0f)),  PC_ARM(Q12_ANGLE(0.0f)));
+#undef PC_ARM
+}
+#endif
+
+#ifdef SH_PC_PORT
 /* Free-aim camera-ray pitch (90 = level), written by Player_CombatUpdate. */
 static q3_12 g_PcFreeAimPitch = Q12_ANGLE(90.0f);
 #endif
@@ -1006,11 +1029,9 @@ void Player_Update(s_SubCharacter* player, s_AnmHeader* anmHdr, GsCOORDINATE2* c
          * it the arm follows the base anim and the lighter detaches. Gate matches the
          * original (state < Unk58 so it runs during gameplay but not the lighting
          * cutscene at state 84). */
-        if (g_DebugThirdPersonCam && g_SysWork.enablePlayerMatchAnim && g_SysWork.playerWork.extra.state < PlayerState_Unk58)
+        if (g_DebugThirdPersonCam && Pc_MatchArmWeight() > 0 && g_SysWork.playerWork.extra.state < PlayerState_Unk58)
         {
-            func_80044F14(&g_SysWork.playerBoneCoords[HarryBone_RightUpperArm], Q12_ANGLE(0.0f),   Q12_ANGLE(63.3f), Q12_ANGLE(-8.8f));
-            func_80044F14(&g_SysWork.playerBoneCoords[HarryBone_RightForearm],  Q12_ANGLE(-14.1f), Q12_ANGLE(22.5f), Q12_ANGLE(-30.8f));
-            func_80044F14(&g_SysWork.playerBoneCoords[HarryBone_RightHand],     Q12_ANGLE(13.2f),  Q12_ANGLE(0.0f),  Q12_ANGLE(0.0f));
+            Pc_MatchArmPose();
 
             /* func_80044F14 only updates the LOCAL coord; the world matrix
              * (workm) the match-flame reads (Vw_CoordHierarchyMatrixCompute,
@@ -11304,12 +11325,19 @@ void func_8007D090(s_SubCharacter* player, s_PlayerExtra* extra, GsCOORDINATE2* 
             break;
     }
 
+#ifdef SH_PC_PORT
+    if (Pc_MatchArmWeight() > 0 && g_SysWork.playerWork.extra.state < PlayerState_Unk58)
+    {
+        Pc_MatchArmPose();
+    }
+#else
     if (g_SysWork.enablePlayerMatchAnim && g_SysWork.playerWork.extra.state < PlayerState_Unk58)
     {
         func_80044F14(&g_SysWork.playerBoneCoords[HarryBone_RightUpperArm], Q12_ANGLE(0.0f),   Q12_ANGLE(63.3f), Q12_ANGLE(-8.8f));
         func_80044F14(&g_SysWork.playerBoneCoords[HarryBone_RightForearm],  Q12_ANGLE(-14.1f), Q12_ANGLE(22.5f), Q12_ANGLE(-30.8f));
         func_80044F14(&g_SysWork.playerBoneCoords[HarryBone_RightHand],     Q12_ANGLE(13.2f),  Q12_ANGLE(0.0f),  Q12_ANGLE(0.0f));
     }
+#endif
 }
 
 void Player_FlexRotationYReset(void) // 0x8007D6E0
