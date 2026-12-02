@@ -204,6 +204,9 @@ typedef struct {
                            * Set 0 to put every non-gameplay screen back on the hard
                            * one-vblank wait. (config key: menu_fps_unlock) */
     int lowHealthGlow;    /* 1 = pulsing red edge glow while health is low (config key: low_health_glow); off by default */
+    /* 1 = the flashlight and the match can be used in rooms the game lights
+     * itself (config key: daytime_flashlight; console: daytimelight). */
+    int daytimeFlashlight;
     int bulletDecals;     /* 1 = bullet-hole decals where player gunfire hits world geometry
                            * (gamedata/image/decal.png; up to 64 FIFO, cleared on map load)
                            * (config key: bullet_decals) */
