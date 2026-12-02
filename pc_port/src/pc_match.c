@@ -71,11 +71,69 @@ static void Match_StrikeSound(void)
     PcUiSound_PlayGain(s_snd, 0.5f * (float)g_GameWork.config.volumeSe / (float)OPT_SOUND_VOLUME_MAX);
 }
 
+/* ---- Lights in a room that has none of its own ---------------------------
+ * A room the game lights itself (the town by day, a lit ward) gives the same
+ * lighting for flashlight off and on, and turns the flashlight off every
+ * frame. Here such a room gets a flashlight-on state made from its own: the
+ * room as it is, with the lamp added. The flashlight is still off on the way
+ * in; it stays on only once the player has turned it on there. */
+static s_MapEffectsInfo s_litRoomOn;
+static int              s_litRoomHeld = 0;
+
+const s_MapEffectsInfo* Pc_LitRoom_OnPreset(const s_MapEffectsInfo* room)
+{
+    s_litRoomOn = *room;
+    s_litRoomOn.field_0.s_field_0.field_0 |= (1 << 1) | (1 << 2) | (1 << 4);
+    s_litRoomOn.field_4 = Q12(0.7f);
+    return &s_litRoomOn;
+}
+
+/* The flashlight was turned on by hand in a lit room: the game's own
+ * switch-off there stands down. */
+int Pc_LitRoom_LightHeld(void)
+{
+    return s_litRoomHeld;
+}
+
+static int LitRoom_HasFlashlight(void)
+{
+    int i;
+
+    for (i = 0; i < INV_ITEM_COUNT_MAX; i++)
+    {
+        if (g_SavegamePtr->items[i].id_0 == InvItemId_Flashlight)
+            return 1;
+    }
+    return 0;
+}
+
+/* Whether the light button may switch the flashlight where the player stands. */
+int Pc_LitRoom_FlashlightAllowed(void)
+{
+    return !g_SysWork.field_2388.isFlashlightUnavailable_16 || LitRoom_HasFlashlight();
+}
+
+/* After the light button switched the flashlight. */
+void Pc_LitRoom_NoteFlashlight(void)
+{
+    s_litRoomHeld = g_SysWork.field_2388.isFlashlightUnavailable_16 && Game_FlashlightIsOn();
+}
+
+static void Match_FlashlightOn(void)
+{
+    if (!Pc_LitRoom_FlashlightAllowed())
+        return;
+    Game_TurnFlashlightOn();
+    Pc_LitRoom_NoteFlashlight();
+}
+
 static int Match_Possible(void)
 {
     if (g_SavegamePtr->equippedWeapon != InvItemId_Unequipped)
         return 0;
-    if (g_SysWork.field_2388.isFlashlightUnavailable_16)
+    /* The opening: Harry strikes his first match in the alley, by the game's
+     * own hand, and has none out before it. */
+    if (g_SavegamePtr->mapIdx == MapIdx_MAP0_S00)
         return 0;
     /* PAL keeps the flame where the sewer and resort water texture lives. */
     if (g_GameRegion == Region_EUR && g_WorldGfxWork.mapInfo != NULL && g_WorldGfxWork.mapInfo->waterZones != NULL)
@@ -109,7 +167,8 @@ static void Match_PutOut(int flashlightOn)
 {
     s_lit = 0;
     g_SysWork.enablePlayerMatchAnim = false;
-    if (flashlightOn)
+    /* A lit room is left as it was before the match: flashlight off. */
+    if (flashlightOn && !g_SysWork.field_2388.isFlashlightUnavailable_16)
         Game_TurnFlashlightOn();
 }
 
@@ -171,8 +230,7 @@ static void Match_PendingUpdate(void)
 {
     const int held = (g_Controller0->heldBtnFlags & g_GameWorkPtr->config.controllerConfig.light) != 0;
 
-    if (Game_FlashlightIsOn() || g_SysWork.field_2388.isFlashlightUnavailable_16 ||
-        g_SysWork.playerWork.player.health <= Q12(0.0f))
+    if (Game_FlashlightIsOn() || g_SysWork.playerWork.player.health <= Q12(0.0f))
     {
         s_pending = 0;
         return;
@@ -186,7 +244,7 @@ static void Match_PendingUpdate(void)
     if (s_tapTimer >= (s_released ? MATCH_RELEASE_TIME : MATCH_DECIDE_TIME) || !Match_Possible())
     {
         s_pending = 0;
-        Game_TurnFlashlightOn();
+        Match_FlashlightOn();
     }
 }
 
@@ -208,10 +266,13 @@ void Pc_Match_Update(void)
     {
         /* The tap was a flashlight tap unless a second one came in time. */
         s_pending = 0;
-        Game_TurnFlashlightOn();
+        Match_FlashlightOn();
     }
     if (s_pending)
         Match_PendingUpdate();
+    /* Off again in the next lit room, and whenever the room is a dark one. */
+    if (!g_SysWork.field_2388.isFlashlightUnavailable_16 || Match_SceneChange() || !Game_FlashlightIsOn())
+        s_litRoomHeld = 0;
     if (s_lit)
         s_armW = MIN(Q12(1.0f), s_armW + (s32)(((s64)g_DeltaTimeRaw << 12) / MATCH_ARM_UP));
     else if (s_armW > 0)
