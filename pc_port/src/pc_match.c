@@ -18,6 +18,7 @@
 #include "main/fileinfo.h"
 #include "bodyprog/sound/sound_system.h"
 #include "pc_ui_sound.h"
+#include "pc_config.h"
 #include "sh_log.h"
 
 extern int    Pc_ScriptOwnsShot(void);
@@ -80,8 +81,18 @@ static void Match_StrikeSound(void)
 static s_MapEffectsInfo s_litRoomOn;
 static int              s_litRoomHeld = 0;
 
+/* Off unless asked for (daytime_flashlight, console: daytimelight): the lit
+ * rooms have no lamp lighting of their own, and what is made here for them is
+ * a plain brightening. */
+static int LitRoom_Enabled(void)
+{
+    return g_PcConfig.daytimeFlashlight != 0;
+}
+
 const s_MapEffectsInfo* Pc_LitRoom_OnPreset(const s_MapEffectsInfo* room)
 {
+    if (!LitRoom_Enabled())
+        return room;
     s_litRoomOn = *room;
     s_litRoomOn.field_0.s_field_0.field_0 |= (1 << 1) | (1 << 2) | (1 << 4);
     s_litRoomOn.field_4 = Q12(0.7f);
@@ -92,7 +103,7 @@ const s_MapEffectsInfo* Pc_LitRoom_OnPreset(const s_MapEffectsInfo* room)
  * switch-off there stands down. */
 int Pc_LitRoom_LightHeld(void)
 {
-    return s_litRoomHeld;
+    return s_litRoomHeld && LitRoom_Enabled();
 }
 
 static int LitRoom_HasFlashlight(void)
@@ -110,7 +121,7 @@ static int LitRoom_HasFlashlight(void)
 /* Whether the light button may switch the flashlight where the player stands. */
 int Pc_LitRoom_FlashlightAllowed(void)
 {
-    return !g_SysWork.field_2388.isFlashlightUnavailable_16 || LitRoom_HasFlashlight();
+    return !g_SysWork.field_2388.isFlashlightUnavailable_16 || (LitRoom_Enabled() && LitRoom_HasFlashlight());
 }
 
 /* After the light button switched the flashlight. */
@@ -134,6 +145,8 @@ static int Match_Possible(void)
     /* The opening: Harry strikes his first match in the alley, by the game's
      * own hand, and has none out before it. */
     if (g_SavegamePtr->mapIdx == MapIdx_MAP0_S00)
+        return 0;
+    if (g_SysWork.field_2388.isFlashlightUnavailable_16 && !LitRoom_Enabled())
         return 0;
     /* PAL keeps the flame where the sewer and resort water texture lives. */
     if (g_GameRegion == Region_EUR && g_WorldGfxWork.mapInfo != NULL && g_WorldGfxWork.mapInfo->waterZones != NULL)
