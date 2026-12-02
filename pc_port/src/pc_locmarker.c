@@ -50,6 +50,8 @@ static char           s_selName[9];
 static int            s_selNamed, s_selRow;
 static char           s_selExact[48];
 static int            s_selSlot = -1, s_selSlotRow = 0; /* its pool row; -1 = not a pool texture */
+/* The object's piece of the page (texels, inclusive): what is shown and saved. */
+static int            s_selPiece[4];
 static unsigned char* s_clip = NULL;
 static int            s_clipW = 0, s_clipH = 0;
 static char           s_clipName[32];
@@ -115,6 +117,10 @@ static void LocMarker_HudImage(const PsyXPickResult* r)
     s_hudH = r->uvHi[1] - r->uvLo[1] + 1;
     if (r->pool || (r->clut & 0x8000))
     {
+        const int* pc = (r == &s_sel && s_selSlot >= 0) ? s_selPiece : NULL;
+        const int  lo[2] = { pc ? pc[0] : r->uvLo[0], pc ? pc[1] : r->uvLo[1] };
+        const int  hi[2] = { pc ? pc[2] : r->uvHi[0], pc ? pc[3] : r->uvHi[1] };
+
         extern int HiresOverride_PoolSlotPeek(int clutWord, unsigned* outGlTexture, int* outNativeW, int* outNativeH,
                                               unsigned* outStamp);
         unsigned   stamp = 0;
@@ -122,10 +128,12 @@ static void LocMarker_HudImage(const PsyXPickResult* r)
 
         if (HiresOverride_PoolSlotPeek(r->clut, &s_hudGlTex, &nW, &nH, &stamp) && nW > 0 && nH > 0)
         {
-            s_hudGlUv[0] = (float)r->uvLo[0] / (float)nW;
-            s_hudGlUv[1] = (float)r->uvLo[1] / (float)nH;
-            s_hudGlUv[2] = (float)(r->uvHi[0] + 1) / (float)nW;
-            s_hudGlUv[3] = (float)(r->uvHi[1] + 1) / (float)nH;
+            s_hudW       = hi[0] - lo[0] + 1;
+            s_hudH       = hi[1] - lo[1] + 1;
+            s_hudGlUv[0] = (float)lo[0] / (float)nW;
+            s_hudGlUv[1] = (float)lo[1] / (float)nH;
+            s_hudGlUv[2] = (float)(hi[0] + 1) / (float)nW;
+            s_hudGlUv[3] = (float)(hi[1] + 1) / (float)nH;
             if (s_hudGlUv[2] > 1.0f || s_hudGlUv[3] > 1.0f)
             {
                 s_hudGlUv[0] = s_hudGlUv[1] = 0.0f;
@@ -353,6 +361,9 @@ static void TexTool_HudBuild(void)
         snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "page\ttexture pool (not in VRAM)");
         snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "palette\t0x%04X", r->clut);
         snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "uv\t(%d,%d)-(%d,%d)", r->uvLo[0], r->uvLo[1], r->uvHi[0], r->uvHi[1]);
+        if (s_selSlot >= 0)
+            snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "piece\t%d_%d_%d_%d", s_selPiece[0], s_selPiece[1], s_selPiece[2],
+                     s_selPiece[3]);
     }
     else if (textured)
     {
@@ -422,6 +433,12 @@ static void TexTool_Select(const PsyXPickResult* r)
     s_selSlot = -1;
     if (!HiresOverride_PoolSlotFromClut(r->clut, &s_selSlot, &s_selSlotRow))
         s_selSlot = -1;
+    s_selPiece[0] = r->uvLo[0];
+    s_selPiece[1] = r->uvLo[1];
+    s_selPiece[2] = r->uvHi[0];
+    s_selPiece[3] = r->uvHi[1];
+    if (s_selSlot >= 0)
+        Pc_Rt_TexturePieceRect(s_selSlot, s_selPiece);
     TexTool_HudBuild();
 }
 
@@ -612,11 +629,10 @@ static void TexTool_Save(void)
                      * after the texture, it is the file that replaces just this
                      * picture (gamedata/load/<folder>/<NAME>/). */
                     {
-                        int            rect[4] = { s_sel.uvLo[0], s_sel.uvLo[1], s_sel.uvHi[0], s_sel.uvHi[1] };
+                        int            rect[4] = { s_selPiece[0], s_selPiece[1], s_selPiece[2], s_selPiece[3] };
                         int            pw, ph, y;
                         unsigned char* cut;
 
-                        Pc_Rt_TexturePieceRect(s_selSlot, rect);
                         if (rect[2] >= w) rect[2] = w - 1;
                         if (rect[3] >= h) rect[3] = h - 1;
                         pw  = rect[2] - rect[0] + 1;
@@ -638,6 +654,37 @@ static void TexTool_Save(void)
                 (void)used;
             }
             free(map);
+        }
+        /* A texture loaded before the tool was first opened has no disc art
+         * held, and so no composite: its piece is cut from the row as it is
+         * drawn, in the palette that was clicked. */
+        if (piece[0] == '\0' && drawn != NULL && nW > 0 && nH > 0)
+        {
+            const int      x0 = s_selPiece[0] * dw / nW, y0 = s_selPiece[1] * dh / nH;
+            int            x1 = (s_selPiece[2] + 1) * dw / nW, y1 = (s_selPiece[3] + 1) * dh / nH, y;
+            unsigned char* cut;
+            char           stem[24];
+            char*          dot;
+
+            if (x1 > dw) x1 = dw;
+            if (y1 > dh) y1 = dh;
+            cut = (x1 > x0 && y1 > y0) ? (unsigned char*)malloc((size_t)(x1 - x0) * (size_t)(y1 - y0) * 4) : NULL;
+            if (cut != NULL)
+            {
+                for (y = y0; y < y1; y++)
+                    memcpy(&cut[(size_t)(y - y0) * (size_t)(x1 - x0) * 4], &drawn[((size_t)y * dw + x0) * 4], (size_t)(x1 - x0) * 4);
+                snprintf(stem, sizeof(stem), "%s", tim);
+                dot = strrchr(stem, '.');
+                if (dot != NULL)
+                    *dot = '\0';
+                snprintf(piece, sizeof(piece), "gamedata/texturetool/%s/%s/%d_%d_%d_%d.png", folder, stem, s_selPiece[0],
+                         s_selPiece[1], s_selPiece[2], s_selPiece[3]);
+                if (TexTool_WritePng(piece, cut, x1 - x0, y1 - y0))
+                    wrote++;
+                else
+                    piece[0] = '\0';
+                free(cut);
+            }
         }
         free(native);
         free(drawn);
