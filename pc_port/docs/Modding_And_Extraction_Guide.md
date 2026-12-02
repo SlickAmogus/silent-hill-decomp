@@ -654,6 +654,39 @@ the disc's 12x16 pixel letters:
 
 ---
 
+### 5.4 The included hi-res textures
+
+The port ships some textures of its own, redrawn at a higher resolution with
+their material maps (normal, roughness, metal, height). They are packed into
+one file:
+
+    gamedata/hires.dat
+
+- **The setting**: **Load included HiRes textures** on the quick menu's second
+  Graphics page, and **HiRes Textures** on page 2 of the Options screen's PC
+  pages in advanced mode (`builtin_hires` in `config.cfg`). It takes effect at
+  once.
+  - **Off** (`0`): the file is not used.
+  - **Before Tex. Pack** (`1`, the default): an included texture is used unless
+    an installed texture pack replaces the same picture. The pack wins.
+  - **After Tex. Pack** (`2`): an included texture is used over whatever a
+    texture pack put there.
+- **Presets**: with the launcher's presets the setting is off on Original and
+  on (Before Tex. Pack) on every other preset. After Tex. Pack is only ever set
+  by hand, and stays set under any preset but Original.
+- **Your own files come first**: a loose file in `gamedata/load` over the same
+  picture is used instead of the included one, with either setting.
+- **What is inside**: files named exactly as they would be under
+  `gamedata/load`, in the piece form described in section 5.1 ("Replacing one
+  picture of a texture"), each with its `_n`, `_r`, `_m`, `_orm` and `_h` maps.
+  For example `BG/HP1F012/0_160_47_255.png` is the hospital's double door.
+- **Platforms**: the textures and their maps are used on every platform that
+  loads mods. Ray traced reflections of them are Windows only.
+
+For anyone building the port: `pc_port/tools/pack_builtin_hires.py <source
+folder> <output hires.dat>` writes the file from a folder laid out like
+`gamedata/load`.
+
 ## 6. Quick reference
 
 | Task | Tool | Command / location |
