@@ -311,6 +311,10 @@ unsigned int PcPort_FileTableStartSector(int fileIdx)
  * offsets are chosen here from whichever disc is present. */
 static char g_GameDiscPath[1024] = { 0 };
 static int  g_DiscResolved       = 0;
+/* `--game <path>`: a disc image anywhere on the machine, handed over by an
+ * outside launcher (RecompLauncher's recomplauncher.json) so the player's copy
+ * never has to be moved into gamedata/. */
+static char s_DiscArgPath[1024]  = { 0 };
 static u32  s_JpnOverlayLinkBase = 0x800CBBD0u;
 
 u32 PcPort_GetJpnOverlayLinkBase(void)
@@ -538,6 +542,23 @@ const char* PcPort_GetGameDiscPath(void)
         return g_GameDiscPath;
     g_DiscResolved = 1;
 
+    if (s_DiscArgPath[0] != '\0')
+    {
+        int probed = Pc_DetectRegionFromBin(s_DiscArgPath);
+
+        if (probed >= Region_USA && probed <= Region_JPN)
+        {
+            snprintf(g_GameDiscPath, sizeof(g_GameDiscPath), "%s", s_DiscArgPath);
+            Pc_ApplyDiscRegion(g_GameDiscPath, (e_GameRegion)probed);
+            SH_LOG("Disc: %s (region %s, by --game)", g_GameDiscPath,
+                   probed == Region_EUR ? "EUR/PAL"
+                 : probed == Region_JPN ? "NTSC-J"  : "USA");
+            return g_GameDiscPath;
+        }
+        SH_WARN("--game %s: not a readable PSX disc image, falling back to gamedata/",
+                s_DiscArgPath);
+    }
+
     /* Config `disc_image` (launcher Disc dropdown): an exact filename beats
      * every auto rule — this is how fan-translated / modified images get
      * selected over the vanilla name-priority order. Region still comes from
@@ -696,6 +717,15 @@ static void ParseArgs(int argc, char* argv[])
             g_GameDataPath[sizeof(g_GameDataPath) - 1] = '\0';
             i++;
         }
+        else if (strncmp(argv[i], "--game=", 7) == 0)
+        {
+            snprintf(s_DiscArgPath, sizeof(s_DiscArgPath), "%s", argv[i] + 7);
+        }
+        else if (strcmp(argv[i], "--game") == 0 && i + 1 < argc)
+        {
+            snprintf(s_DiscArgPath, sizeof(s_DiscArgPath), "%s", argv[i + 1]);
+            i++;
+        }
         else if (strcmp(argv[i], "-skiptogame") == 0)
         {
             /* The flag existed and was honoured after the config load, but nothing
@@ -717,6 +747,7 @@ static void ParseArgs(int argc, char* argv[])
             printf("Usage: SilentHillPC [options]\n");
             printf("Options:\n");
             printf("  -data <path>    Path to game data directory or CD image\n");
+            printf("  --game <path>   Use this disc image (.bin) instead of the one in gamedata\n");
             printf("  -renderer <name> Override the config's renderer (gl, d3d11, vulkan, ...)\n");
             printf("  -h, --help      Show this help\n");
             exit(0);
