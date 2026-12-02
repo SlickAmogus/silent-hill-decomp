@@ -148,6 +148,7 @@ static const QoRowDef s_pageGfx1b[] = {
     { ROW_EXTRA, NULL, QO_X_WORLDVIS,       "World Visibility" },  /* fog below 1.0 only: qo_gfx1b_page */
     { ROW_OPT,   "bullet_decals",        0, NULL },
     { ROW_OPT,   "hd_font",              0, NULL },
+    { ROW_OPT,   "builtin_hires",        0, "Load included HiRes textures" },
     { ROW_EXTRA, NULL, QO_X_FACEANIM,       "Character Face Animation (WIP)" },
     QO_NAV_ROW,
     QO_CLOSE_ROW,
@@ -1478,7 +1479,8 @@ static void qo_row_name(const QoRowDef* r, char* out, int n)
     if (r->kind == ROW_OPT)
     {
         const void* h = PcOpt_QuickFind(r->key);
-        src = h ? Pc_LangQuickMenu(PcOpt_QuickName(h)) : r->key;
+        /* A label of its own where the Options screen's is cut to its column. */
+        src = (r->label != NULL) ? Pc_LangQuick(r->label) : (h ? Pc_LangQuickMenu(PcOpt_QuickName(h)) : r->key);
     }
     else if (r->kind == ROW_CHEAT)
         src = Pc_LangQuick(Pc_Cheats_Name(r->cpage, r->extra));
@@ -1497,8 +1499,14 @@ static void qo_row_value(const QoRowDef* r, char* out, int n)
     if (r->kind == ROW_OPT)
     {
         const void* h = PcOpt_QuickFind(r->key);
-        const char* v = h ? Pc_LangQuickMenu(PcOpt_QuickLabel(h, buf, (int)sizeof(buf))) : "?";
+        const char* v = h ? PcOpt_QuickLabel(h, buf, (int)sizeof(buf)) : "?";
         int i;
+        if (strcmp(v, "Before_Pack") == 0)
+            v = Pc_LangQuick("Before Tex. Pack");
+        else if (strcmp(v, "After_Pack") == 0)
+            v = Pc_LangQuick("After Tex. Pack");
+        else if (h)
+            v = Pc_LangQuickMenu(v);
         for (i = 0; i < n - 1 && v[i]; i++)
             out[i] = (v[i] == '_') ? ' ' : v[i];
         out[i] = 0;
@@ -1576,7 +1584,9 @@ void Pc_QuickOptions_Close(void)
         /* A preset or Config Mode change made here can turn the built-in
          * font on or off. */
         extern void Font_DefaultFaceRefresh(int force);
+        extern void PcBuiltinHires_ModeRefresh(void);
         Font_DefaultFaceRefresh(0);
+        PcBuiltinHires_ModeRefresh();
     }
     s_phase      = QO_CLOSING;
     s_phaseStart = SDL_GetTicks();

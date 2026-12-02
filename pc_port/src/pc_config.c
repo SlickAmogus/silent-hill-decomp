@@ -301,6 +301,7 @@ s_PcConfig g_PcConfig = {
     .raSfx               = "playstation", /* trophy.wav, the cue this port shipped with */
     .defaultFont         = "Tinos-Regular.ttf",
     .hdFont              = 1,
+    .builtinHires        = 1,
     .raSpectator         = 0,  /* 1 = evaluate + toast locally but never submit (testing) */
     .mapName        = "map0_s00"
 };
@@ -1613,6 +1614,10 @@ else if (strcmp(key, "enable_plugins") == 0)
         else if (strcmp(key, "hd_font") == 0)
         {
             g_PcConfig.hdFont = atoi(value) != 0;
+        }
+        else if (strcmp(key, "builtin_hires") == 0)
+        {
+            g_PcConfig.builtinHires = atoi(value);
         }
         else if (strcmp(key, "hd_font_mod_asked") == 0)
         {

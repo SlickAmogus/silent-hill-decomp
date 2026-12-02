@@ -747,6 +747,22 @@ pump_done:
 
 /* ---- Texture tool (pc_locmarker.c) --------------------------------------- */
 
+/* 1 when an installed pack replaces part of this rectangle of the slot's
+ * texture as drawn through this palette row. 0 too for a slot whose disc art
+ * is not held (no pack installed, or a loose replacement took the slot). */
+int TexPackLazy_PackCoversRect(int slotId, int row, int x0, int y0, int x1, int y1)
+{
+    const LazySlot* s;
+
+    if (slotId < 0 || slotId >= HIRES_POOL_SLOT_MAX)
+        return 0;
+    s = &g_slots[slotId];
+    if (s->pixels == NULL || s->clut == NULL || row < 0 || row >= s->rows)
+        return 0;
+    return TexPack_CoversRect(s->pixels, s->w16, s->h, s->clut + (size_t)row * (size_t)s->clutW, s->clutW, s->bpp,
+                              x0, y0, x1, y1);
+}
+
 const char* TexPackLazy_SlotName(int slotId)
 {
     if (slotId < 0 || slotId >= HIRES_POOL_SLOT_MAX || g_slots[slotId].pixels == NULL)

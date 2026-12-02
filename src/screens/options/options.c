@@ -136,7 +136,7 @@ static s32 g_PcOptionsMenu_Page       = 0; /* index into PCOPT_PAGES */
  * which is the right behaviour for a pointer that is already there. */
 s32 g_PcOptions_HighlightSnap = 0;
 
-enum { PCK_INT, PCK_RES, PCK_FILTER, PCK_WINMODE, PCK_VSYNC, PCK_SLIDER, PCK_MAP, PCK_FLMODE, PCK_DITHER, PCK_PRESET, PCK_SDITHER, PCK_NEXT, PCK_PREV, PCK_BACK, PCK_CHARA, PCK_QOLMODS };
+enum { PCK_INT, PCK_RES, PCK_FILTER, PCK_WINMODE, PCK_VSYNC, PCK_SLIDER, PCK_MAP, PCK_FLMODE, PCK_DITHER, PCK_PRESET, PCK_SDITHER, PCK_CFGMODE, PCK_NEXT, PCK_PREV, PCK_BACK, PCK_CHARA, PCK_QOLMODS };
 
 /* PC-options row origin. The heading sits at y=20 and the rows used to start at 56,
  * leaving a full empty row beneath it while the pages ran off the BOTTOM of the
@@ -175,6 +175,7 @@ static const int VAL_VSYNC[] = { 0, 1 };
 static const int VAL_FILT[]  = { 0, 1, 2, 3, 4, 5, 6 };
 static const int VAL_ONOFF[] = { 0, 1 };
 static const int VAL_AA[]    = { 0, 2, 4, 8 };
+static const int VAL_HIRES[] = { 0, 1, 2 };
 static const int VAL_POST[]  = { 0, 1, 2, 3, 4, 5, 6, 7, 8 };
 static const int VAL_TONE[]  = { 0, 1, 2, 3 };
 static const int VAL_CON[]   = { 0, 1, 2, 3 };
@@ -192,6 +193,8 @@ static const char* const LBL_FILT[]  = { "Off", "Bilinear", "Trilinear",
                                          "Aniso_2x", "Aniso_4x", "Aniso_8x", "Aniso_16x" };
 static const char* const LBL_ONOFF[] = { "Off", "On" };
 static const char* const LBL_AA[]    = { "Off", "2x", "4x", "8x" };
+/* Before or after the texture packs; the quick menu spells them out. */
+static const char* const LBL_HIRES[] = { "Off", "Before_Pack", "After_Pack" };
 static const char* const LBL_POST[]  = { "Off", "CRT", "Scanlines", "Vignette", "Color_Grade", "Film_Grain", "Sharpen", "PSX_Retro", "Cinematic" };
 static const char* const LBL_TONE[]  = { "Off", "Reinhard", "ACES", "Filmic" };
 static const char* const LBL_CON[]   = { "Off", "External", "In_Game", "Both" };
@@ -210,6 +213,9 @@ static const int RES_H[] = { 480,  720,  768,  900, 1080, 1440, 2160 };
 #define PC_RES_COUNT ((int)(sizeof(RES_W) / sizeof(RES_W[0])))
 
 static const s_PcOpt PCOPT_G[] = {
+    /* Simple or advanced: which rows these pages show. First on the first
+     * page of both sets, so the row under the cursor is the same after. */
+    { "Config_Mode",    NULL,                           NULL,                   NULL,      0, NULL,      NULL,                          1, PCK_CFGMODE },
     { "Resolution",     NULL,                           NULL,                   NULL,      0, NULL,      NULL,                          0, PCK_RES    },
     { "Window_Mode",    &g_PcConfig.fullscreen,         "fullscreen",           VAL_WIN,   3, LBL_WIN,   NULL,                          1, PCK_WINMODE },
     /* Under Window_Mode on purpose: it scales whatever size those two rows
@@ -223,11 +229,27 @@ static const s_PcOpt PCOPT_G[] = {
     { "Dithering",      NULL,                           "dithering",            NULL,      0, NULL,      NULL,                          1, PCK_DITHER },
     { "PGXP",           &g_PcConfig.usePgxp,            "use_pgxp",             VAL_ONOFF, 2, LBL_ONOFF, &g_PsxUsePgxp,                 1, PCK_INT    },
     { "Post_Process",   &g_PcConfig.postProcess,        "post_process",         VAL_POST,  9, LBL_POST,  &g_cfg_postProcess,            1, PCK_INT    },
-    { "Tone_Mapping",   &g_PcConfig.tonemap,            "tonemap",              VAL_TONE,  4, LBL_TONE,  &g_cfg_tonemap,                1, PCK_INT    },
+    /* Tone_Mapping is on the next page, for the Config_Mode row's room. */
     /* Character_Customization went to the next page to make room for
      * Dithering; Antialiasing went to System earlier for the same reason. */
     { "Next_Page",      NULL,                           NULL,                   NULL,      0, NULL,      NULL,                          0, PCK_NEXT   },
     { "Back",           NULL,                           NULL,                   NULL,      0, NULL,      NULL,                          0, PCK_BACK   },
+};
+
+/* Page 2 (advanced): the graphics rows the first page has no room for. Eleven
+ * rows is what a page holds. */
+static const s_PcOpt PCOPT_X[] = {
+    { "Tone_Mapping",      &g_PcConfig.tonemap,           "tonemap",                VAL_TONE,  4, LBL_TONE,  &g_cfg_tonemap, 1, PCK_INT },
+    { "Disable_Culling",   &g_PcConfig.disableCulling,    "disable_culling",        VAL_ONOFF, 2, LBL_ONOFF, NULL, 1, PCK_INT },
+    { "Bullet_Decals",     &g_PcConfig.bulletDecals,      "bullet_decals",          VAL_ONOFF, 2, LBL_ONOFF, NULL, 1, PCK_INT },
+    /* The text font drawn from gamedata/font (font_region.c); off shows the
+     * disc's own letters. */
+    { "HD_Font",           &g_PcConfig.hdFont,            "hd_font",                VAL_ONOFF, 2, LBL_ONOFF, NULL, 1, PCK_INT },
+    /* The port's own textures and material maps (gamedata/hires.dat). */
+    { "HiRes_Textures",    &g_PcConfig.builtinHires,      "builtin_hires",          VAL_HIRES, 3, LBL_HIRES, NULL, 1, PCK_INT },
+    { "Prev_Page",         NULL,                          NULL,                     NULL,      0, NULL,      NULL, 0, PCK_PREV },
+    { "Next_Page",         NULL,                          NULL,                     NULL,      0, NULL,      NULL, 0, PCK_NEXT },
+    { "Back",              NULL,                          NULL,                     NULL,      0, NULL,      NULL, 0, PCK_BACK },
 };
 
 /* Page 2: who you play as and where a New Game starts. Every other page was at
@@ -286,17 +308,6 @@ static const s_PcOpt PCOPT_C[] = {
      * camera options) once OTS got its own FOV -- the Controls page was full. */
     { "Invert_Mouse_Y",    &g_PcConfig.invertMouseY,      "invert_mouse_y",         VAL_ONOFF, 2, LBL_ONOFF, NULL, 1, PCK_INT },
     { "Invert_Pad_Y",      &g_PcConfig.invertControllerY, "invert_controller_y",    VAL_ONOFF, 2, LBL_ONOFF, NULL, 1, PCK_INT },
-    /* From the System page, which stood at 12 rows, one more than fits. Here
-     * for the room, like Bullet_Decals below. */
-    { "Disable_Culling",   &g_PcConfig.disableCulling,    "disable_culling",        VAL_ONOFF, 2, LBL_ONOFF, NULL, 1, PCK_INT },
-    /* A graphics option living on the Controls page purely for room: 11 rows is
-     * the real ceiling, not the 12 the Graphics comment above assumes, and this
-     * page is the shortest. Adding it to Graphics pushed that page off-screen. */
-    { "Bullet_Decals",     &g_PcConfig.bulletDecals,      "bullet_decals",          VAL_ONOFF, 2, LBL_ONOFF, NULL, 1, PCK_INT },
-    /* The text font drawn from gamedata/font (font_region.c); off shows the
-     * disc's own letters. Here for the room too: this page had the last free
-     * row of the advanced set. */
-    { "HD_Font",           &g_PcConfig.hdFont,            "hd_font",                VAL_ONOFF, 2, LBL_ONOFF, NULL, 1, PCK_INT },
     { "Prev_Page",         NULL,                          NULL,                     NULL,      0, NULL,      NULL, 0, PCK_PREV },
     { "Next_Page",         NULL,                          NULL,                     NULL,      0, NULL,      NULL, 0, PCK_NEXT },
     { "Back",              NULL,                          NULL,                     NULL,      0, NULL,      NULL, 0, PCK_BACK },
@@ -352,6 +363,9 @@ static const s_PcOpt PCOPT_H[] = {
 /* Simple mode (the launcher's default view): the graphics rows give way to the
  * launcher's quality presets, which own every graphics setting. */
 static const s_PcOpt PCOPT_SG[] = {
+    /* Simple or advanced: which rows these pages show. First on the first
+     * page of both sets, so the row under the cursor is the same after. */
+    { "Config_Mode",    NULL,                           NULL,                   NULL,      0, NULL,      NULL,                          1, PCK_CFGMODE },
     { "Quality",        NULL,                           NULL,                   NULL,      0, NULL,      NULL,                          1, PCK_PRESET  },
     { "Resolution",     NULL,                           NULL,                   NULL,      0, NULL,      NULL,                          0, PCK_RES    },
     /* Windowed, fullscreen or borderless: the player's, under any preset. */
@@ -389,6 +403,7 @@ typedef struct
 
 static const s_PcOptPage PCOPT_PAGES_ADV[] = {
     { PCOPT_G, (int)(sizeof(PCOPT_G) / sizeof(PCOPT_G[0])), 196 },
+    { PCOPT_X, (int)(sizeof(PCOPT_X) / sizeof(PCOPT_X[0])), 204 },
     { PCOPT_N, (int)(sizeof(PCOPT_N) / sizeof(PCOPT_N[0])), 240 },
     { PCOPT_S, (int)(sizeof(PCOPT_S) / sizeof(PCOPT_S[0])), 204 },
     { PCOPT_C, (int)(sizeof(PCOPT_C) / sizeof(PCOPT_C[0])), 240 },
@@ -592,6 +607,9 @@ static const char* PcOpt_ValueLabel(const s_PcOpt* e, char* buf, int bufsz)
     if (e->kind == PCK_SDITHER) {
         return g_PcConfig.dithering ? "On" : "Off";
     }
+    if (e->kind == PCK_CFGMODE) {
+        return g_PcConfig.simpleMode ? "Simple" : "Advanced";
+    }
     if (e->field == NULL)
         return "";
     {
@@ -638,11 +656,13 @@ static void PcOpt_AdjustRow(const s_PcOpt* e, int dir);
 static void PcOpt_Adjust(const s_PcOpt* e, int dir)
 {
     extern void Font_DefaultFaceRefresh(int force);
+    extern void PcBuiltinHires_ModeRefresh(void);
 
     PcOpt_AdjustRow(e, dir);
     /* The built-in font follows the HD Font row, the preset and the render
      * size; this is a no-op unless one of them just turned it on or off. */
     Font_DefaultFaceRefresh(0);
+    PcBuiltinHires_ModeRefresh();
 }
 
 static void PcOpt_AdjustRow(const s_PcOpt* e, int dir)
@@ -723,6 +743,11 @@ static void PcOpt_AdjustRow(const s_PcOpt* e, int dir)
     }
     if (e->kind == PCK_SDITHER) {
         PcOpt_SimpleDitherToggle();
+        return;
+    }
+    if (e->kind == PCK_CFGMODE) {
+        g_PcConfig.simpleMode = !g_PcConfig.simpleMode;
+        PcConfig_SaveKeyValue("simple_mode", g_PcConfig.simpleMode ? "1" : "0");
         return;
     }
     if (e->field == NULL)
@@ -1492,7 +1517,7 @@ void PcOpt_QuickExtraAdjust(int which, int dir)
         break;
     /* func_800554C4 reads it each time the light is set up, so it applies live. */
     case QO_X_RES:
-        PcOpt_Adjust(&PCOPT_G[0], dir); /* the Resolution row */
+        PcOpt_Adjust(&PCOPT_G[1], dir); /* the Resolution row */
         Sd_PlaySfx(Sfx_MenuMove, 0, 64);
         break;
     case QO_X_CFGMODE:
@@ -2772,6 +2797,7 @@ void Options_ExtraOptionsMenu_Control(void) // 0x801E318C
 void Options_MainOptionsMenu_Control(void) // 0x801E3770
 {
     #define SOUND_VOL_STEP 8
+
 #ifdef SH_PC_PORT
     /* The USA Arabic patch fills the bars right to left, so Right lowers the volume.
      * It left the error-beep edge checks LTR-keyed; those are kept as the patch had them. */

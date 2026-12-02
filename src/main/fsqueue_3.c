@@ -1414,7 +1414,9 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
             char        pieceDir[176], pieceFolder[16], pieceName[32];
             char*       dot;
 
-            if (g_PcConfig.allowLooseFiles && FSQ_INFO_VALID(entry->info))
+            /* Asked with loose files off too: the port's own pieces live
+             * under the same names. */
+            if (FSQ_INFO_VALID(entry->info))
             {
                 Loose_BasePathForFile(entry->info, 0, pieceDir, sizeof(pieceDir), pieceFolder, sizeof(pieceFolder),
                                       pieceName, sizeof(pieceName));

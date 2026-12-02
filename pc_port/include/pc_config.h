@@ -553,6 +553,10 @@ typedef struct {
     /* Advanced settings only: 0 keeps the disc's own letters (config key:
      * hd_font). The launcher's presets do not read it. */
     int  hdFont;
+    /* The port's own hi-res textures and material maps (gamedata/hires.dat):
+     * 0 off, 1 used where no texture pack replaces the texture, 2 used over
+     * the packs (config key: builtin_hires). */
+    int  builtinHires;
     /* The one-time question to players with an HD font QoL mod installed has
      * been answered (config key: hd_font_mod_asked). */
     int  hdFontModAsked;

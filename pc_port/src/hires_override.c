@@ -97,6 +97,7 @@ static char* Png_Inflate(const char* buf, int len, int initialSize, int* outLen,
 
 #include "sh_log.h"
 #include "pc_config.h"
+#include "pc_builtin_hires.h"
 
 #include <PsyX/common/glad.h>
 #include <PsyX/PsyX_backend.h>
@@ -132,6 +133,12 @@ static int        g_initialized = 0;
 static int upload_rgba(GLuint* tex, const unsigned char* rgba, int w, int h, int nearest);
 static void hires_delete_tex(GLuint* tex);
 /* Piece replacements: the set (index + 1) of each pool slot, 0 = none. */
+/* What HiresOverride_PoolSlotPieceSet hands the renderer: the set, with the
+ * slot and palette row it was asked through, which the pack test needs. */
+#define PIECE_REF(set, slot, row) ((set) | ((slot) << 8) | ((row) << 20))
+#define PIECE_REF_SET(ref)        ((ref) & 0xFF)
+#define PIECE_REF_SLOT(ref)       (((ref) >> 8) & 0xFFF)
+#define PIECE_REF_ROW(ref)        (((ref) >> 20) & 0xF)
 static unsigned char g_slotPieceSet[HIRES_POOL_SLOT_MAX];
 extern int           g_PsxPoolPieceSetOut;
 static void bgr555_to_rgba(unsigned short cx, unsigned char* out);
@@ -1971,7 +1978,7 @@ int HiresOverride_PoolSlotPieceSet(int clutWord)
             return -1;
         }
     }
-    return (int)g_slotPieceSet[slotId] - 1;
+    return PIECE_REF((int)g_slotPieceSet[slotId] - 1, slotId, q % HIRES_POOL_MAX_ROWS);
 }
 
 int HiresOverride_PoolSlotRegisterRGBA(int slotId, int row,
@@ -2647,7 +2654,9 @@ unsigned int HiresOverride_LookupByTpageClut(int tpage, int clut,
                     if (outOffsetY)      *outOffsetY      = 0;
                     if (outHiresW)       *outHiresW       = s->rowW[useRow];
                     if (outHiresH)       *outHiresH       = s->rowH[useRow];
-                    g_PsxPoolPieceSetOut = (int)g_slotPieceSet[slotId] - 1;
+                    g_PsxPoolPieceSetOut = (g_slotPieceSet[slotId] != 0)
+                                               ? PIECE_REF((int)g_slotPieceSet[slotId] - 1, slotId, useRow)
+                                               : -1;
                     if (g_toolSwapCount > 0)
                     {
                         const ToolSwap* sw = tool_swap_find(slotId, useRow);
@@ -2804,14 +2813,28 @@ static struct
 
 extern FILE* Pc_LooseFOpen(const char* path, const char* mode);
 
+/* A path under this prefix names a file of the port's own set (hires.dat)
+ * instead of one on disk; the rest is its name there. */
+#define BUILTIN_PREFIX "builtin:"
+
 static unsigned char* pbr_read(const char* path, int* w, int* h)
 {
-    FILE*          f = Pc_LooseFOpen(path, "rb");
+    FILE*          f;
     long           sz;
     unsigned char* buf;
     unsigned char* rgba = NULL;
     int            comp = 0;
 
+    if (strncmp(path, BUILTIN_PREFIX, sizeof(BUILTIN_PREFIX) - 1) == 0)
+    {
+        sz  = 0;
+        buf = PcBuiltinHires_Read(path + sizeof(BUILTIN_PREFIX) - 1, &sz);
+        if (buf != NULL)
+            rgba = stbi_load_from_memory(buf, (int)sz, w, h, &comp, 4);
+        free(buf);
+        return rgba;
+    }
+    f = Pc_LooseFOpen(path, "rb");
     if (f == NULL)
         return NULL;
     fseek(f, 0, SEEK_END);
@@ -3092,12 +3115,24 @@ typedef struct {
     GLuint         tex;
     unsigned short w, h;
     char           state; /* 0 not loaded yet, 1 loaded, 2 unreadable */
+    char           builtin; /* from the port's own set, not gamedata/load */
+    unsigned short packKnown, packCovers; /* per palette row: asked / a pack replaces it */
 } Piece;
 typedef struct {
     char  dir[112];
+    char  rel[64]; /* dir below gamedata/load: the folder's name in the port's own set */
     int   count;
     Piece p[PIECE_MAX];
 } PieceSet;
+
+static int piece_parse(const char* name, int* x0, int* y0, int* x1, int* y1)
+{
+    char rest[16];
+
+    return sscanf(name, "%d_%d_%d_%d%15s", x0, y0, x1, y1, rest) == 5 &&
+           (strcmp(rest, ".png") == 0 || strcmp(rest, ".PNG") == 0) && *x0 >= 0 && *y0 >= 0 && *x1 >= *x0 &&
+           *y1 >= *y0 && *x1 < 1024 && *y1 < 1024;
+}
 static PieceSet* g_pieceSets[PIECE_SET_MAX];
 
 static void piece_set_free(int idx)
@@ -3124,7 +3159,9 @@ void HiresOverride_PoolSlotSetPieces(int slotId, const char* dir)
     DIR*           d;
     struct dirent* e;
     PieceSet*      ps;
-    int            i, idx = -1, old;
+    const char*    rel;
+    size_t         rlen;
+    int            i, idx = -1, old, nBuiltin;
 
     if (slotId < 0 || slotId >= HIRES_POOL_SLOT_MAX)
         return;
@@ -3155,18 +3192,18 @@ void HiresOverride_PoolSlotSetPieces(int slotId, const char* dir)
         g_slotPieceSet[slotId] = (unsigned char)(idx + 1);
         return;
     }
-    d = opendir(dir);
-    if (d == NULL)
+    rel  = (strncmp(dir, "gamedata/load/", 14) == 0) ? dir + 14 : dir;
+    rlen = strlen(rel);
+    nBuiltin = PcBuiltinHires_Count();
+    d    = g_PcConfig.allowLooseFiles ? opendir(dir) : NULL;
+    if (d == NULL && nBuiltin == 0)
         return;
     ps = (PieceSet*)calloc(1, sizeof(PieceSet));
-    while (ps != NULL && (e = readdir(d)) != NULL && ps->count < PIECE_MAX)
+    while (ps != NULL && d != NULL && (e = readdir(d)) != NULL && ps->count < PIECE_MAX)
     {
-        int  x0, y0, x1, y1;
-        char rest[16];
+        int x0, y0, x1, y1;
 
-        if (sscanf(e->d_name, "%d_%d_%d_%d%15s", &x0, &y0, &x1, &y1, rest) == 5 &&
-            (strcmp(rest, ".png") == 0 || strcmp(rest, ".PNG") == 0) && x0 >= 0 && y0 >= 0 && x1 >= x0 && y1 >= y0 &&
-            x1 < 1024 && y1 < 1024)
+        if (piece_parse(e->d_name, &x0, &y0, &x1, &y1))
         {
             Piece* pc = &ps->p[ps->count++];
 
@@ -3176,7 +3213,37 @@ void HiresOverride_PoolSlotSetPieces(int slotId, const char* dir)
             pc->y1 = (short)y1;
         }
     }
-    closedir(d);
+    if (d != NULL)
+        closedir(d);
+    /* The port's own pieces go after the player's: the first piece that holds
+     * a polygon wins, so a loose file over the same picture comes first. They
+     * are listed whatever the setting says, which is read at draw time. */
+    for (i = 0; ps != NULL && i < nBuiltin && ps->count < PIECE_MAX; i++)
+    {
+        const char* name = PcBuiltinHires_Name(i);
+        int         x0, y0, x1, y1;
+        size_t      k;
+
+        for (k = 0; k < rlen && name[k] != '\0'; k++)
+        {
+            const int a = (name[k] >= 'a' && name[k] <= 'z') ? name[k] - 32 : name[k];
+            const int b = (rel[k] >= 'a' && rel[k] <= 'z') ? rel[k] - 32 : rel[k];
+
+            if (a != b)
+                break;
+        }
+        if (k == rlen && name[k] == '/' && strchr(name + k + 1, '/') == NULL &&
+            piece_parse(name + k + 1, &x0, &y0, &x1, &y1))
+        {
+            Piece* pc = &ps->p[ps->count++];
+
+            pc->x0      = (short)x0;
+            pc->y0      = (short)y0;
+            pc->x1      = (short)x1;
+            pc->y1      = (short)y1;
+            pc->builtin = 1;
+        }
+    }
     if (ps == NULL || ps->count == 0)
     {
         free(ps);
@@ -3192,6 +3259,7 @@ void HiresOverride_PoolSlotSetPieces(int slotId, const char* dir)
         return;
     }
     snprintf(ps->dir, sizeof(ps->dir), "%s", dir);
+    snprintf(ps->rel, sizeof(ps->rel), "%s", rel);
     g_pieceSets[i]         = ps;
     g_slotPieceSet[slotId] = (unsigned char)(i + 1);
     SH_DBG("[PIECES] %s: %d piece replacement(s)", dir, ps->count);
@@ -3205,8 +3273,13 @@ unsigned int HiresOverride_PieceLookup(int setIdx, int u0, int v0, int u1, int v
 {
     PieceSet* ps;
     int       i;
+    const int slotId = (setIdx >= 0) ? PIECE_REF_SLOT(setIdx) : 0;
+    const int row    = (setIdx >= 0) ? PIECE_REF_ROW(setIdx) : 0;
 
-    if (setIdx < 0 || setIdx >= PIECE_SET_MAX || (ps = g_pieceSets[setIdx]) == NULL)
+    if (setIdx < 0)
+        return 0;
+    setIdx = PIECE_REF_SET(setIdx);
+    if (setIdx >= PIECE_SET_MAX || (ps = g_pieceSets[setIdx]) == NULL)
         return 0;
     for (i = 0; i < ps->count; i++)
     {
@@ -3214,13 +3287,36 @@ unsigned int HiresOverride_PieceLookup(int setIdx, int u0, int v0, int u1, int v
 
         if (u0 < pc->x0 || v0 < pc->y0 || u1 > pc->x1 + 1 || v1 > pc->y1 + 1 || pc->state == 2)
             continue;
+        if (pc->builtin)
+        {
+            const int mode = PcBuiltinHires_Mode();
+
+            if (mode == PC_BUILTIN_HIRES_OFF)
+                continue;
+            if (mode == PC_BUILTIN_HIRES_BEFORE_PACK)
+            {
+                /* Asked once per palette row: the answer hashes the texture. */
+                if (!(pc->packKnown & (1u << row)))
+                {
+                    pc->packKnown |= (unsigned short)(1u << row);
+                    if (TexPackLazy_PackCoversRect(slotId, row, pc->x0, pc->y0, pc->x1, pc->y1))
+                        pc->packCovers |= (unsigned short)(1u << row);
+                }
+                if (pc->packCovers & (1u << row))
+                    continue;
+            }
+        }
         if (pc->state == 0)
         {
             char           path[176];
             int            w = 0, h = 0;
             unsigned char* rgba;
 
-            snprintf(path, sizeof(path), "%s/%d_%d_%d_%d.png", ps->dir, pc->x0, pc->y0, pc->x1, pc->y1);
+            if (pc->builtin)
+                snprintf(path, sizeof(path), BUILTIN_PREFIX "%s/%d_%d_%d_%d.png", ps->rel, pc->x0, pc->y0, pc->x1,
+                         pc->y1);
+            else
+                snprintf(path, sizeof(path), "%s/%d_%d_%d_%d.png", ps->dir, pc->x0, pc->y0, pc->x1, pc->y1);
             rgba      = pbr_read(path, &w, &h);
             pc->state = 2;
             if (rgba != NULL)
