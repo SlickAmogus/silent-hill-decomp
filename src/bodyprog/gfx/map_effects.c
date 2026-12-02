@@ -471,6 +471,12 @@ void Gfx_MapEffectsStepUpdate(const s_MapEffectsInfo* preset0, const s_MapEffect
     if (preset0 == preset1)
     {
         g_SysWork.field_2388.isFlashlightUnavailable_16 = true;
+#ifdef SH_PC_PORT
+        {
+            extern const s_MapEffectsInfo* Pc_LitRoom_OnPreset(const s_MapEffectsInfo* room);
+            preset1 = Pc_LitRoom_OnPreset(preset0);
+        }
+#endif
     }
     else
     {
