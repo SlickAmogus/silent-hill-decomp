@@ -544,6 +544,18 @@ You do not work the rectangles out by hand:
 - In game, the texture tool (`texturetool` in the console) saves the picture you click
   under `gamedata/texturetool/`, named the same way.
 
+Both tools cut by the game's own objects. A room keeps each door, cabinet or sign as a
+mesh of its own, and a piece is everything one such mesh draws from the page: the whole
+door, not one of its panels. Where a mesh holds walls and floors instead of one object,
+each run of touching tiles is a piece. In the texture tool, clicking any part of an object
+shows and saves its whole piece.
+
+An object can draw from places of the page that do not touch (a cabinet and its edge
+strip). Its piece is then the rectangle around all of them, with whatever lies between
+included as it is on the page. Pieces may sit inside one another for that reason, and a
+polygon always takes the smallest piece that holds it, so a small object inside a larger
+piece keeps its own file.
+
 A picture is whatever rectangle the file names, so two files may split a picture the tools
 kept whole, or one may cover several. A polygon takes a piece when all of its texture
 coordinates fall inside the rectangle. Pieces sit on top of whatever the page is otherwise
