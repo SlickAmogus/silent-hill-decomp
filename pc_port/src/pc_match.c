@@ -13,6 +13,7 @@
 #include "bodyprog/bodyprog.h"
 #include "bodyprog/gfx/map_effects.h"
 #include "bodyprog/gfx/world.h"
+#include "bodyprog/player.h"
 #include "bodyprog/screen/screen_data.h"
 #include "main/fileinfo.h"
 #include "bodyprog/sound/sound_system.h"
@@ -82,12 +83,44 @@ static int Match_Possible(void)
     return 1;
 }
 
+/* Anything that takes the player out of the room as they were standing in it:
+ * a door, another map, a movie, a save point, a scripted scene, the game over.
+ * The flame's texture page and the room's lighting do not outlive those, and a
+ * scene poses the arm itself. The menus, a message and the pause leave it lit. */
+static int Match_SceneChange(void)
+{
+    switch (g_SysWork.sysState)
+    {
+        case SysState_Fmv:
+        case SysState_LoadOverlay:
+        case SysState_LoadRoom:
+        case SysState_SaveMenu0:
+        case SysState_SaveMenu1:
+        case SysState_EventCallback:
+        case SysState_GameOver:
+            return 1;
+        default:
+            break;
+    }
+    return g_SysWork.playerWork.extra.state >= PlayerState_Unk51;
+}
+
 static void Match_PutOut(int flashlightOn)
 {
     s_lit = 0;
     g_SysWork.enablePlayerMatchAnim = false;
     if (flashlightOn)
         Game_TurnFlashlightOn();
+}
+
+/* A game was started or loaded: nothing of the last one is in hand. The
+ * flashlight is left as the save has it. */
+void Pc_Match_Reset(void)
+{
+    s_lit     = 0;
+    s_pending = 0;
+    s_armW    = 0;
+    s_litTime = 0;
 }
 
 int Pc_Match_Lit(void)
@@ -171,6 +204,12 @@ s32 Pc_Match_ArmWeight(void)
 
 void Pc_Match_Update(void)
 {
+    if (s_pending && Match_SceneChange())
+    {
+        /* The tap was a flashlight tap unless a second one came in time. */
+        s_pending = 0;
+        Game_TurnFlashlightOn();
+    }
     if (s_pending)
         Match_PendingUpdate();
     if (s_lit)
@@ -179,7 +218,8 @@ void Pc_Match_Update(void)
         s_armW = MAX(0, s_armW - (s32)(((s64)g_DeltaTimeRaw << 12) / MATCH_ARM_DOWN));
     if (!s_lit)
         return;
-    if (!Match_Possible() || Pc_ScriptOwnsShot() || g_SysWork.playerWork.player.health <= Q12(0.0f))
+    if (!Match_Possible() || Pc_ScriptOwnsShot() || Match_SceneChange() ||
+        g_SysWork.playerWork.player.health <= Q12(0.0f))
     {
         SH_DBG("[MATCH] out");
         Match_PutOut(g_SysWork.playerWork.player.health > Q12(0.0f));
