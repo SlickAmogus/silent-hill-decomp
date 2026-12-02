@@ -1470,6 +1470,11 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
                         SH_DBG("[POOLTEX] slot %d: loose %s unusable — falling back to disc TIM",
                                slotId, whole);
                     }
+                    else
+                    {
+                        extern void HiresOverride_PoolSlotSetLoose(int slotId);
+                        HiresOverride_PoolSlotSetLoose(slotId);
+                    }
                 }
             }
 
@@ -1538,8 +1543,12 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
                         }
                     }
                     if (looseRowsApplied > 0)
+                    {
+                        extern void HiresOverride_PoolSlotSetLoose(int slotId);
+                        HiresOverride_PoolSlotSetLoose(slotId);
                         SH_DBG("[POOLTEX] slot %d: %d loose CLUT-row override(s) from %s",
                                slotId, looseRowsApplied, loosePath);
+                    }
                 }
 
                 /* DuckStation texture pack: DEMAND-DRIVEN (pc_port/src/texpack_lazy.c).
