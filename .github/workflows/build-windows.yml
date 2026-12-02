@@ -106,7 +106,6 @@ jobs:
           mkdir -p "$STAGE/maps"
           cp pc_port/build/SilentHillPC.exe "$STAGE/"
           cp pc_port/build/maps/*.dll       "$STAGE/maps/"
-          cp pc_port/config.cfg             "$STAGE/config.cfg"
           cp -r pc_port/assets/.            "$STAGE/"
           cp pc_port/launcher/SilentHillPC_Launcher/bin/Release/SilentHillPC_Launcher.exe "$STAGE/"
           # The exe and map DLLs link against this toolchain's runtime, so ship

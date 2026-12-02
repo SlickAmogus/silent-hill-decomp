@@ -842,9 +842,9 @@ if ($isZip) {
     # Reference set = pc_port/build/SHPC_Alpha8.zip MINUS the disc image (never
     # present here) and the save .MCD files (omitted -- the game creates the
     # save folder fresh; we never publish anyone's playthrough). config.cfg is
-    # the clean template from source so a fresh install starts on the stable
-    # stream, not whatever the dev's local config points at.
-    $cfgTemplate = Join-Path $PSScriptRoot "..\pc_port\config.cfg"
+    # NOT shipped: the launcher and the game each write the template when the
+    # file is missing, and a zip unpacked over an install (RecompLauncher's
+    # updates) would otherwise replace the player's settings every time.
 
     if ($includeLauncher -and -not (Test-Path $launcherExe)) {
         throw "Launcher exe not found at $launcherExe. Build the launcher (Release) before a zip release."
@@ -861,7 +861,6 @@ if ($isZip) {
             Copy-Item $launcherExe (Join-Path $stage "SilentHillPC_Launcher.exe") -Force
         }
         if (Test-Path $changelogPath) { Copy-Item $changelogPath (Join-Path $stage "CHANGELOG.md") -Force }
-        if (Test-Path $cfgTemplate)   { Copy-Item $cfgTemplate   (Join-Path $stage "config.cfg")   -Force }
 
         foreach ($r in Get-ShippedRuntimeFiles) {
             Copy-Item $r.Source (Join-Path $stage $r.RelPath) -Force
