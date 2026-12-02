@@ -1063,6 +1063,48 @@ void TexPack_CacheInsertOwned(unsigned long long srcHash, unsigned long long pal
     }
 }
 
+/* 1 when a pack entry for this upload replaces any texel of the rectangle
+ * (native texels, inclusive). The same match rules as the compose below. */
+int TexPack_CoversRect(const unsigned char* pixels, int w16, int h,
+                       const unsigned short* clut, int clutCount, int bpp,
+                       int x0, int y0, int x1, int y1)
+{
+    unsigned long long srcHash, palHash;
+    int                palMax, i;
+
+    if (!TexPack_HasEntries())
+        return 0;
+    TexPack_ComposeKeys(pixels, w16, h, clut, clutCount, bpp, &srcHash, &palHash, &palMax);
+    for (i = Entry_LowerBound(srcHash); i < g_entryCount && g_entries[i].srcHash == srcHash; i++)
+    {
+        const PackEntry* e = &g_entries[i];
+
+        if (Mode_Bpp(e->mode) != bpp)
+            continue;
+        if (bpp != 16)
+        {
+            if (clut == NULL || clutCount <= 0)
+                continue;
+            if (e->palMin == 0 && e->palMax == palMax)
+            {
+                if (e->palHash != palHash)
+                    continue;
+            }
+            else
+            {
+                int n = (int)e->palMax - (int)e->palMin + 1;
+
+                if (n <= 0 || n > clutCount || XXH3_64bits(clut, (size_t)n * 2) != e->palHash)
+                    continue;
+            }
+        }
+        if ((int)e->offX <= x1 && (int)e->offX + (int)e->subW > x0 && (int)e->offY <= y1 &&
+            (int)e->offY + (int)e->subH > y0)
+            return 1;
+    }
+    return 0;
+}
+
 void TexPack_EnsureScanned(void)
 {
     Scan_Once();

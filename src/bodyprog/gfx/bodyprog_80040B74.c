@@ -3029,7 +3029,7 @@ bool Ipd_CellPositionMatchCheck(s_Chunk* chunk, s_MapTerrain* map)
      * survived the exact-cell fix on every default config). disableCulling
      * keeps its real meaning elsewhere: within the visible room every model
      * buffer still draws (Ipd_ChunkDraw draw-all), and exteriors pass below. */
-    if (g_PcConfig.disableCulling && map->isExterior) return true;
+    if (PC_CULL_OFF() && map->isExterior) return true;
     /* Interiors draw ONLY the player's cell, exactly like retail. Interior
      * maps are a packing of self-contained room islands — one room per 40u
      * cell, 16-28u of dead space between islands, zero cross-cell geometry
@@ -3527,7 +3527,7 @@ void Ipd_ChunkDraw(s_IpdHeader* ipdHdr, q19_12 posX, q19_12 posZ, GsOT* ot, bool
     modelCoord.super       = NULL;
 
 #ifdef SH_PC_PORT
-    if (g_DebugCamEnabled || g_PcConfig.disableCulling || Pc_WholeMapDrawActive()) {
+    if (g_DebugCamEnabled || PC_CULL_OFF() || Pc_WholeMapDrawActive()) {
         /* Render ALL model buffers, skip subcell/spatial culling. Whole-map
          * mode needs this too: the baked subcell PVS rectangles only cover
          * viewer offsets within ±3.2 cells of the chunk (s16 q7_8), so far
@@ -3655,7 +3655,7 @@ bool Gfx_ChunkSubcellVisibleCheck(s_IpdModelBuffer* modelBuf, q7_8 subcellX, q7_
 
 #ifdef SH_PC_PORT
     /* Console `CULL` promises "draw everything": include the subcell gate. */
-    if (g_PcConfig.disableCulling)
+    if (PC_CULL_OFF())
     {
         return true;
     }

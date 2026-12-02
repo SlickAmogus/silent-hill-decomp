@@ -156,6 +156,11 @@ int Pc_ModernShader_SkinLit(void)
     "\t\t} else {\n" \
     "\t\t\tfragColor *= v_color;\n" \
     "\t\t}\n"
+/* The flame (u_flashlightOn 2) lights by its own normal: the skinned one here. */
+#define PC_SKIN_FLAME_AT "\t\t\t\t\tif (dot(ptN, flP) > 0.0) ptN = -ptN;\n"
+#define PC_SKIN_FLAME \
+    "\t\t\t\t\tif (dot(ptN, flP) > 0.0) ptN = -ptN;\n" \
+    "\t\t\t\t\tif (u_skinLit > 0) ptN = skN;\n"
 #define PC_SKIN_BEAM_AT "\t\t\t\t\tif (dot(N, flP) > 0.0) N = -N;\n"
 #define PC_SKIN_BEAM \
     "\t\t\t\t\tif (dot(N, flP) > 0.0) N = -N;\n" \
@@ -166,6 +171,14 @@ int Pc_ModernShader_SkinLit(void)
 #define PC_SKIN_BEAMSPEC \
     "\t\t\t\tvec3 fl = u_flColor * (cone * atten * ndl * shadow);\n" \
     "\t\t\t\tif (u_skinLit > 0) fragColor.rgb += min(SkinGGX(skN, skV, L, skF0, skRough) * u_flColor * (cone * atten * shadow * 3.14159 * (1.0 - clamp(flFade, 0.0, 1.0))), vec3(1.5));\n"
+/* The ray tracer's receiver pass holds the skinned characters, not the other
+ * meshes drawn here (items on their own screens). Where the pass holds
+ * something else at this depth, the tracer's image under the mesh belongs to
+ * what stands behind, and read as the mesh's own the wall or ladder behind a
+ * character showed through it as its shadow. */
+#define PC_RT_MINE_AT "\t#define RT_MINE (v_ppN.w < 16.0 || abs(texelFetch(u_rtGbuf, RT_PX, 0).a - 0.75) < 0.01)\n"
+#define PC_RT_MINE "\t#define RT_MINE (v_shadowViewPos.w > 0.0 && abs(texelFetch(u_rtGbuf, RT_PX, 0).z - v_shadowViewPos.z / v_shadowViewPos.w) < 8.0 + 0.02 * v_shadowViewPos.z / v_shadowViewPos.w)\n"
+
 #define PC_SKIN_EMISSIVE_AT "\t\tfloat fogAmt = clamp(v_fogAmount * u_fogStrength, 0.0, 1.0);\n"
 #define PC_SKIN_EMISSIVE \
     "\t\tif (u_skinEmissiveOn > 0) fragColor.rgb += texture2D(u_skinEmissiveTex, tc).rgb * u_skinEmissive;\n" \
@@ -234,6 +247,7 @@ static char* BuildModernSource(const char* source, TexFormat format)
         { PC_SKIN_UNIFORMS_AT, PC_SKIN_UNIFORMS },
         { PC_SKIN_SHADE_AT, PC_SKIN_SHADE },
         { PC_SKIN_BEAM_AT, PC_SKIN_BEAM },
+        { PC_SKIN_FLAME_AT, PC_SKIN_FLAME },
         { PC_SKIN_BEAMSPEC_AT, PC_SKIN_BEAMSPEC },
         { PC_SKIN_EMISSIVE_AT, PC_SKIN_EMISSIVE },
     };
@@ -247,6 +261,17 @@ static char* BuildModernSource(const char* source, TexFormat format)
 
     colorPatched = ReplaceOnce(uvPatched, PC_COLOR_MULTIPLY, PC_COLOR_MULTIPLY_CONST);
     free(uvPatched);
+    if (colorPatched != NULL)
+    {
+        char* rtPatched = ReplaceOnce(colorPatched, PC_RT_MINE_AT, PC_RT_MINE);
+        if (rtPatched != NULL)
+        {
+            free(colorPatched);
+            colorPatched = rtPatched;
+        }
+        else
+            SH_DBG("[RT] modern shader: receiver check not found; ray tracing may show through meshes");
+    }
     if (format != TF_32_BIT_RGBA || colorPatched == NULL)
         return colorPatched;
     {

@@ -366,6 +366,19 @@ typedef struct {
     int minimap;             /* minimap overlay: 0 = off, 1 = square, 2 = circle (config key: minimap); default 0 */
     int anisoLevel;          /* max anisotropic taps, 1..16 (config key: aniso_level); default 8 */
     int shadowMapSize;       /* flashlight shadow-map resolution, 256..8192 (config key: shadow_resolution); default 1024 */
+    int rtShadows;           /* 1 = ray-traced flashlight shadows in place of the shadow map, where the renderer and GPU can (config key: rt_shadows); default 0 */
+    int rtReflections;       /* 1 = ray-traced reflections on the surfaces gamedata/rt_materials.txt names (config key: rt_reflections); default 0 */
+    int rtAo;                /* 1 = ray-traced ambient occlusion (config key: rt_ao); default 0 */
+    int rtAoSamples;         /* occlusion rays per pixel, 1..16 (config key: rt_ao_samples); default 4 */
+    int rtDenoise;           /* blend ray-traced shadows and occlusion over frames (config key: rt_denoise); default 1 */
+    int rtGi;                /* the flashlight's light bouncing off what it lights (config key: rt_gi); default 0 */
+    int rtGiSamples;         /* bounce rays per pixel, 1..8 (config key: rt_gi_samples); default 2 */
+    float rtGiStrength;      /* bounce light scale, 0..10 (config key: rt_gi_strength); default 5.0 */
+    float rtAoStrength;      /* how dark a fully closed-in corner gets, 0..1 (config key: rt_ao_strength); default 0.8 */
+    float rtAoRadius;        /* how far a surface looks for what closes it in, world units of 1/256 m (config key: rt_ao_radius); default 256 */
+    int rtHalfRes;           /* 1 = the ray tracer works at half the picture's size each way (config key: rt_half_resolution); default 0 */
+    int rtShadowSamples;     /* shadow rays per pixel, 1..16 (config key: rt_shadow_samples); default 4 */
+    float rtShadowSoftness;  /* flashlight lens radius the shadow rays sample, view units; 0 = hard shadows (config key: rt_shadow_softness); default 10 */
     int minimapCorner;       /* minimap screen corner: 0 = top-left, 1 = top-right, 2 = bottom-left, 3 = bottom-right (config key: minimap_corner); default 0 */
     int fpsDisplay;          /* FPS counter: 0 = off, 1 = top-left, 2 = top-right, 3 = bottom-left, 4 = bottom-right (config key: fps_display); default 0 */
     int minimapShape;        /* DEPRECATED, folded into `minimap`; still read to migrate old configs (config key: minimap_shape) */
@@ -576,6 +589,20 @@ typedef struct {
      * mapping to achievement.wav / trophy.wav / steam.wav. Written by the
      * launcher's RetroAchievements page. (config key: ra_sfx) */
     char raSfx[16];
+    /* The TrueType face in gamedata/font that draws the game's text where no
+     * font pack is installed and the graphics preset is not Original; "none"
+     * keeps the disc's own letters. (config key: default_font) */
+    char defaultFont[64];
+    /* Advanced settings only: 0 keeps the disc's own letters (config key:
+     * hd_font). The launcher's presets do not read it. */
+    int  hdFont;
+    /* The port's own hi-res textures and material maps (gamedata/hires.dat):
+     * 0 off, 1 used where no texture pack replaces the texture, 2 used over
+     * the packs (config key: builtin_hires). */
+    int  builtinHires;
+    /* The one-time question to players with an HD font QoL mod installed has
+     * been answered (config key: hd_font_mod_asked). */
+    int  hdFontModAsked;
     /* Report a DIFFERENT disc hash to RetroAchievements than the mounted image
      * actually has, so a disc RA has no set for can load the set of one it
      * does. Empty (default) = report the real hash and change nothing.
@@ -672,6 +699,11 @@ typedef struct {
 
 extern s_PcConfig g_PcConfig;
 
+/* View culling is off by the player's setting, or while a ray-traced effect
+ * runs (pc_rt.c): a reflection shows what the screen does not. */
+extern int g_PcRtCullOff;
+#define PC_CULL_OFF() (g_PcConfig.disableCulling || g_PcRtCullOff)
+
 /* True while the experimental whole-town render mode applies: exterior map,
  * street room, whole_map_exteriors + preload_chunks + resident_textures all
  * on. Implemented in bodyprog_80040B74.c (needs g_Map/g_SavegamePtr). */
@@ -717,7 +749,18 @@ void PcConfig_SaveMapName(const char* mapName);
  * launcher reflects whatever the installed build supports. */
 void PcConfig_SaveKeyValue(const char* key, const char* value);
 
-enum { PC_SIMPLE_CUSTOM = -1, PC_SIMPLE_ORIGINAL = 0, PC_SIMPLE_LOW, PC_SIMPLE_NORMAL, PC_SIMPLE_HIGH, PC_SIMPLE_ULTRA, PC_SIMPLE_COUNT };
+/* The RTX presets are Normal, High and Ultra with ray-traced shadows,
+ * reflections and ambient occlusion on: RTX Normal traces at half size with
+ * few rays, RTX Ultra at full size with the most. They are offered only where
+ * the ray tracer is built (the Windows desktop build); PC_SIMPLE_COUNT is the
+ * number of presets this build offers. */
+enum { PC_SIMPLE_CUSTOM = -1, PC_SIMPLE_ORIGINAL = 0, PC_SIMPLE_LOW, PC_SIMPLE_NORMAL, PC_SIMPLE_HIGH, PC_SIMPLE_ULTRA,
+       PC_SIMPLE_RTX_NORMAL, PC_SIMPLE_RTX_HIGH, PC_SIMPLE_RTX, PC_SIMPLE_ALL };
+#if defined(_WIN32) && !defined(SH_UWP)
+#define PC_SIMPLE_COUNT PC_SIMPLE_ALL
+#else
+#define PC_SIMPLE_COUNT PC_SIMPLE_RTX_NORMAL
+#endif
 /* The preset the graphics settings match now, or PC_SIMPLE_CUSTOM. */
 int  PcConfig_SimplePresetDetect(void);
 /* Set the graphics settings to a preset and save them. Window mode and size

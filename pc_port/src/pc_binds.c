@@ -663,6 +663,7 @@ static void Run(const s_PcBind* b)
 
 void PcBinds_Update(const unsigned char* keyState)
 {
+    extern int Pc_TextureTool_OwnsKey(int scancode);
     extern int g_PcAllowDebugControls;
     int        i;
 
@@ -693,6 +694,10 @@ void PcBinds_Update(const unsigned char* keyState)
                            : (b->scancode > BIND_MOUSE_BASE) ? BindInput_CodeHeld(b->scancode) : keyState[b->scancode];
         int       padNow = (b->pad[0] != '\0' && b->padCode != NO_PAD) ? (PsyX_RawControllerBindHeld(b->padCode) != 0) : 0;
         int       fire   = (keyNow && !b->prevKey) || (padNow && !b->prevPad);
+
+        /* The texture tool's keys are its own while it is up. */
+        if (keyNow && !b->prevKey && Pc_TextureTool_OwnsKey(b->scancode))
+            fire = (padNow && !b->prevPad);
 
         b->prevKey = keyNow;
         b->prevPad = padNow;

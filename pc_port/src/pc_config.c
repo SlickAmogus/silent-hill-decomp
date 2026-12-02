@@ -173,6 +173,19 @@ s_PcConfig g_PcConfig = {
     .minimap                 = 0, /* minimap overlay off by default */
     .anisoLevel              = 8,
     .shadowMapSize           = 1024,
+    .rtShadows               = 0,
+    .rtReflections           = 0,
+    .rtAo                    = 0,
+    .rtAoSamples             = 4,
+    .rtDenoise               = 1,
+    .rtGi                    = 0,
+    .rtGiSamples             = 2,
+    .rtGiStrength            = 5.0f,
+    .rtAoStrength            = 0.8f,
+    .rtAoRadius              = 256.0f,
+    .rtHalfRes               = 0,
+    .rtShadowSamples         = 4,
+    .rtShadowSoftness        = 10.0f,
     .minimapCorner           = 0, /* top-left */
     .minimapShape            = 1, /* deprecated; only feeds the old-config migration */
     .configVersion           = 0, /* absent key = pre-versioning; migration runs, then it is stamped */
@@ -335,6 +348,9 @@ s_PcConfig g_PcConfig = {
     .raUsername          = "",
     .raToken             = "", /* connect token from the launcher — never the password */
     .raSfx               = "playstation", /* trophy.wav, the cue this port shipped with */
+    .defaultFont         = "Tinos-Regular.ttf",
+    .hdFont              = 1,
+    .builtinHires        = 1,
     .raSpectator         = 0,  /* 1 = evaluate + toast locally but never submit (testing) */
     .mapName        = "map0_s00"
 };
@@ -1524,6 +1540,73 @@ else if (strcmp(key, "enable_plugins") == 0)
             int v = atoi(value);
             g_PcConfig.shadowMapSize = (v < 256) ? 256 : ((v > PC_SHADOW_MAP_MAX) ? PC_SHADOW_MAP_MAX : v);
         }
+        else if (strcmp(key, "rt_shadows") == 0)
+        {
+            g_PcConfig.rtShadows = atoi(value) ? 1 : 0;
+        }
+        else if (strcmp(key, "rt_reflections") == 0)
+        {
+            g_PcConfig.rtReflections = atoi(value) ? 1 : 0;
+        }
+        else if (strcmp(key, "rt_ao") == 0)
+        {
+            g_PcConfig.rtAo = atoi(value) ? 1 : 0;
+        }
+        else if (strcmp(key, "rt_denoise") == 0)
+        {
+            g_PcConfig.rtDenoise = atoi(value) ? 1 : 0;
+        }
+        else if (strcmp(key, "rt_gi") == 0)
+        {
+            g_PcConfig.rtGi = atoi(value) ? 1 : 0;
+        }
+        else if (strcmp(key, "rt_gi_samples") == 0)
+        {
+            int v = atoi(value);
+            g_PcConfig.rtGiSamples = (v < 1) ? 1 : ((v > 8) ? 8 : v);
+        }
+        else if (strcmp(key, "rt_gi_strength") == 0)
+        {
+            float v = (float)atof(value);
+            g_PcConfig.rtGiStrength = (v < 0.0f) ? 0.0f : ((v > 10.0f) ? 10.0f : v);
+        }
+        else if (strcmp(key, "rt_ao_samples") == 0)
+        {
+            int v = atoi(value);
+            g_PcConfig.rtAoSamples = (v < 1) ? 1 : ((v > 16) ? 16 : v);
+        }
+        else if (strcmp(key, "rt_ao_strength") == 0)
+        {
+            float v = (float)atof(value);
+            g_PcConfig.rtAoStrength = (v < 0.0f) ? 0.0f : ((v > 1.0f) ? 1.0f : v);
+        }
+        else if (strcmp(key, "rt_ao_radius") == 0)
+        {
+            float v = (float)atof(value);
+            g_PcConfig.rtAoRadius = (v < 8.0f) ? 8.0f : ((v > 2000.0f) ? 2000.0f : v);
+        }
+        else if (strcmp(key, "pbr_parallax_depth") == 0)
+        {
+            /* How deep a height map (_h.png) goes, in centimetres; 0 = off.
+             * The renderer works in 1/256 m. */
+            extern float g_PsyX_ParallaxDepth;
+            float        v = (float)atof(value);
+            g_PsyX_ParallaxDepth = ((v < 0.0f) ? 0.0f : ((v > 20.0f) ? 20.0f : v)) * 2.56f;
+        }
+        else if (strcmp(key, "rt_half_resolution") == 0)
+        {
+            g_PcConfig.rtHalfRes = atoi(value) ? 1 : 0;
+        }
+        else if (strcmp(key, "rt_shadow_samples") == 0)
+        {
+            int v = atoi(value);
+            g_PcConfig.rtShadowSamples = (v < 1) ? 1 : ((v > 16) ? 16 : v);
+        }
+        else if (strcmp(key, "rt_shadow_softness") == 0)
+        {
+            float v = (float)atof(value);
+            g_PcConfig.rtShadowSoftness = (v < 0.0f) ? 0.0f : ((v > 200.0f) ? 200.0f : v);
+        }
         else if (strcmp(key, "fps_display") == 0)
         {
             int v = atoi(value);
@@ -1630,6 +1713,26 @@ else if (strcmp(key, "enable_plugins") == 0)
                 strncpy(g_PcConfig.raHashOverride, value,
                         sizeof(g_PcConfig.raHashOverride) - 1);
                 g_PcConfig.raHashOverride[sizeof(g_PcConfig.raHashOverride) - 1] = '\0';
+            }
+        }
+        else if (strcmp(key, "hd_font") == 0)
+        {
+            g_PcConfig.hdFont = atoi(value) != 0;
+        }
+        else if (strcmp(key, "builtin_hires") == 0)
+        {
+            g_PcConfig.builtinHires = atoi(value);
+        }
+        else if (strcmp(key, "hd_font_mod_asked") == 0)
+        {
+            g_PcConfig.hdFontModAsked = atoi(value) != 0;
+        }
+        else if (strcmp(key, "default_font") == 0)
+        {
+            if (strlen(value) < sizeof(g_PcConfig.defaultFont))
+            {
+                strncpy(g_PcConfig.defaultFont, value, sizeof(g_PcConfig.defaultFont) - 1);
+                g_PcConfig.defaultFont[sizeof(g_PcConfig.defaultFont) - 1] = ' ';
             }
         }
         else if (strcmp(key, "ra_sfx") == 0)
@@ -1956,11 +2059,28 @@ static void PcConfig_SimpleNewPlayer(void)
 }
 
 /* hero: -1 = the preset leaves Hero Light alone. */
-typedef struct { int native, vsync, fps, filter, msaa, pgxp, flash, shadow, decals, town, preload, pplight, charaPp, hero; float fog; } SimplePreset;
+/* rt: 0 = no ray tracing, else its level, with rtHalf, rtRays (shadow), rtAoRays
+ * and rtGi (bounce rays, 0 = no bounce light). */
+typedef struct { int native, vsync, fps, filter, msaa, pgxp, flash, shadow, decals, town, preload, pplight, charaPp, hero, rt, rtHalf, rtRays, rtAoRays, rtGi; float fog; } SimplePreset;
 
 static void PcConfig_SimplePresetValues(int p, SimplePreset* v)
 {
     const s_PcConfig* d = &s_PcConfigDefaults;
+    /* An RTX preset is one of the ordinary ones with ray tracing on: half
+     * size and few rays on Normal, the full picture above it. */
+    const int rt = (p == PC_SIMPLE_RTX_NORMAL) ? 1 : ((p == PC_SIMPLE_RTX_HIGH) ? 2 : ((p == PC_SIMPLE_RTX) ? 3 : 0));
+    /* Bounce light from High up: it costs about as much again as the
+     * occlusion, and Normal traces at half size to save exactly that. */
+    static const struct { int half, rays, aoRays, gi; } rtq[4] = { { 0, 4, 4, 0 }, { 1, 2, 3, 0 }, { 0, 4, 4, 2 }, { 0, 8, 8, 4 } };
+
+    if (rt == 1) p = PC_SIMPLE_NORMAL;
+    if (rt == 2) p = PC_SIMPLE_HIGH;
+    if (rt == 3) p = PC_SIMPLE_ULTRA;
+    v->rt       = rt;
+    v->rtHalf   = rtq[rt].half;
+    v->rtRays   = rtq[rt].rays;
+    v->rtAoRays = rtq[rt].aoRays;
+    v->rtGi     = rtq[rt].gi;
 
     /* Per-pixel lighting from Normal up; add-on characters per vertex below
      * Normal, so they match the stock cast; Hero Light only matters to
@@ -1972,8 +2092,8 @@ static void PcConfig_SimplePresetValues(int p, SimplePreset* v)
     /* The whole map loaded up front: every preset where there is the memory
      * for it; on a phone or in a browser only from Normal up. */
     v->preload = PC_SIMPLE_IN_GAME_ONLY ? (p >= PC_SIMPLE_NORMAL) : 1;
-    /* Ultra alone thins the fog and draws the whole town through it. */
-    v->town = (p == PC_SIMPLE_ULTRA);
+    /* Ultra thins the fog and draws the whole town through it. */
+    v->town = (p >= PC_SIMPLE_ULTRA);
     v->fog  = v->town ? 0.95f : d->fogStrength;
 
     if (p == PC_SIMPLE_ORIGINAL)
@@ -1984,7 +2104,7 @@ static void PcConfig_SimplePresetValues(int p, SimplePreset* v)
     }
     else
     {
-        static const struct { int filter, msaa, flash, shadow; } q[PC_SIMPLE_COUNT] = {
+        static const struct { int filter, msaa, flash, shadow; } q[PC_SIMPLE_ULTRA + 1] = {
             { 0, 0, 0, 1024 },
             { 1, 0, 0, 512  },   /* Low Spec: bilinear, classic flashlight */
             { 4, 2, 1, 2048 },   /* Normal: 4x anisotropic, classic + shadows */
@@ -2062,10 +2182,18 @@ int PcConfig_SimplePresetDetect(void)
             g_PcConfig.fogStrength > v.fog + 0.005f || g_PcConfig.fogStrength < v.fog - 0.005f ||
             (v.town && (!g_PcConfig.worldVisibility || !g_PcConfig.wholeMapExteriors)) ||
             (g_PcConfig.perPixelLighting != 0) != v.pplight || (g_PcConfig.charaPerPixelLight != 0) != v.charaPp ||
-            (v.hero >= 0 && g_PcConfig.heroLight != v.hero))
+            (v.hero >= 0 && g_PcConfig.heroLight != v.hero) ||
+            (g_PcConfig.rtShadows != 0) != (v.rt != 0) || (g_PcConfig.rtReflections != 0) != (v.rt != 0) ||
+            (g_PcConfig.rtAo != 0) != (v.rt != 0) || (g_PcConfig.rtGi != 0) != (v.rtGi != 0))
         {
             continue;
         }
+        /* How the tracer works matters only where it is on. */
+        if (v.rt != 0 && ((g_PcConfig.rtHalfRes != 0) != v.rtHalf || g_PcConfig.rtShadowSamples != v.rtRays ||
+                          g_PcConfig.rtAoSamples != v.rtAoRays))
+            continue;
+        if (v.rtGi != 0 && g_PcConfig.rtGiSamples != v.rtGi)
+            continue;
         /* Menus Only pillarboxing is part of the enhanced presets alone. */
         /* Where there is no launcher the picture's shape is the Aspect Ratio row's, under any
          * preset. */
@@ -2081,9 +2209,9 @@ void PcConfig_SimplePresetApply(int p)
 {
     const s_PcConfig* d = &s_PcConfigDefaults;
     SimplePreset      v;
-    const char*       keys[28];
-    const char*       vals[28];
-    char              buf[28][16];
+    const char*       keys[36];
+    const char*       vals[36];
+    char              buf[36][16];
     int               n = 0;
     float             scale;
 
@@ -2118,6 +2246,19 @@ void PcConfig_SimplePresetApply(int p)
     g_PcConfig.flashlightShadows  = (v.flash == 1 || v.flash == 3);
     g_PcConfig.shadowMapSize      = v.shadow;
     g_PcConfig.bulletDecals       = v.decals;
+    g_PcConfig.rtShadows          = (v.rt != 0);
+    g_PcConfig.rtReflections      = (v.rt != 0);
+    g_PcConfig.rtAo               = (v.rt != 0);
+    /* The bounce's strength is the player's to set; the preset leaves it. */
+    g_PcConfig.rtGi               = (v.rtGi != 0);
+    if (v.rtGi != 0)
+        g_PcConfig.rtGiSamples    = v.rtGi;
+    if (v.rt != 0)
+    {
+        g_PcConfig.rtHalfRes       = v.rtHalf;
+        g_PcConfig.rtShadowSamples = v.rtRays;
+        g_PcConfig.rtAoSamples     = v.rtAoRays;
+    }
     /* Culling on in every preset: what it drops lies outside the picture (its
      * screen-edge bound follows the real aspect ratio, with a margin), and the
      * draw calls it saves are most of a frame on an Xbox One or a phone. */
@@ -2158,6 +2299,18 @@ void PcConfig_SimplePresetApply(int p)
     PRESET_KEY("flashlight_shadows",   g_PcConfig.flashlightShadows);
     PRESET_KEY("shadow_resolution",    g_PcConfig.shadowMapSize);
     PRESET_KEY("bullet_decals",        g_PcConfig.bulletDecals);
+    PRESET_KEY("rt_shadows",           g_PcConfig.rtShadows);
+    PRESET_KEY("rt_reflections",       g_PcConfig.rtReflections);
+    PRESET_KEY("rt_ao",                g_PcConfig.rtAo);
+    PRESET_KEY("rt_gi",                g_PcConfig.rtGi);
+    if (v.rtGi != 0)
+        PRESET_KEY("rt_gi_samples",    g_PcConfig.rtGiSamples);
+    if (v.rt != 0)
+    {
+        PRESET_KEY("rt_half_resolution", g_PcConfig.rtHalfRes);
+        PRESET_KEY("rt_shadow_samples",  g_PcConfig.rtShadowSamples);
+        PRESET_KEY("rt_ao_samples",      g_PcConfig.rtAoSamples);
+    }
     PRESET_KEY("disable_culling",      g_PcConfig.disableCulling);
     PRESET_KEY("preload_chunks",       g_PcConfig.preloadChunks);
     PRESET_KEY("whole_map_exteriors",  g_PcConfig.wholeMapExteriors);
@@ -2176,6 +2329,15 @@ void PcConfig_SimplePresetApply(int p)
     keys[n] = "fog_strength";
     vals[n] = buf[n];
     n++;
+    /* Ray tracing runs beside the native OpenGL renderer only; the other
+     * backends would leave the preset without the thing it is named for.
+     * Takes effect at the next start, as any renderer change does. */
+    if (v.rt)
+    {
+        keys[n] = "renderer";
+        vals[n] = "gl";
+        n++;
+    }
     PcConfig_SaveKeyValues(keys, vals, n);
 }
 

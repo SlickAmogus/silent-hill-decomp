@@ -8,6 +8,8 @@
 #include "pc_title_style.h"
 
 #include <string.h> /* memcpy */
+#include <math.h>
+#include "stb_truetype.h"
 
 #include "game.h"
 #include "bodyprog/bodyprog.h"           /* g_Font16AtlasImg */
@@ -72,7 +74,8 @@ static const unsigned char s_GlyphWidths_EUR_PL[126] = {
 static const s_FontLayout s_FontLayout_USA    = { 84,  240, 1, 0x10, 0x7FD3, 30, s_GlyphWidths_USA };
 static const s_FontLayout s_FontLayout_EUR    = { 120, 128, 6, 0x0C, 0x3FF3, 31, s_GlyphWidths_EUR };
 static const s_FontLayout s_FontLayout_EUR_PL = { 126, 128, 6, 0x0C, 0x3FF3, 31, s_GlyphWidths_EUR_PL };
-static const s_FontLayout s_FontLayout_EUR_RU = { 126, 128, 6, 0x0C, 0x3FF3, 31, FONT_RU_WIDTHS };
+/* Not const: a TrueType face brings its own letter spacing (Font_RuTtfLive). */
+static s_FontLayout       s_FontLayout_EUR_RU = { 126, 128, 6, 0x0C, 0x3FF3, 31, FONT_RU_WIDTHS };
 
 const s_FontLayout* g_FontLayout = &s_FontLayout_USA;
 
@@ -86,6 +89,14 @@ static int s_PolishLayoutActive;
  * the base capital, the way retail builds A-acute and E-acute. */
 static int s_PtLayoutActive;
 static int s_RussianLayoutActive;
+static unsigned char s_RuTtfWidths[126];
+/* The Cyrillic advances in force. Text encoded while a TrueType face supplied
+ * the font sends its two extra letters to cells 94 and 108 (s_RuYoCells), and
+ * keeps doing so if the face is switched off before the next language load,
+ * so the disc atlas then has to answer for those cells too. */
+static unsigned char s_RuWidths[126];
+static int           s_RuYoCells;
+static void          FontRuWidthsSync(void);
 
 /* The PAL cell grid on a disc that does not carry it.
  *
@@ -844,8 +855,11 @@ void Font_UseRussianLayout(void)
      * was corrupt on a US disc whether or not a font pack was installed. */
     if (g_FontLayout == &s_FontLayout_EUR)
     {
-        g_FontLayout          = &s_FontLayout_EUR_RU;
-        s_RussianLayoutActive = 1;
+        s_RuYoCells                     = Font_RuTtfLive();
+        FontRuWidthsSync();
+        s_FontLayout_EUR_RU.glyphWidths = s_RuWidths;
+        g_FontLayout                    = &s_FontLayout_EUR_RU;
+        s_RussianLayoutActive           = 1;
     }
 }
 
@@ -879,6 +893,18 @@ static void FontPatchRussianGlyphs(void* pixels, int widthWords, int height)
                 PixSet(p, stride, dstX + x, dstY + y, (x & 1) ? (b >> 4) : (b & 0x0F));
             }
         }
+    }
+    if (s_RuYoCells)
+    {
+        static const unsigned char s_Yo[2][2] = { { 94, 31 }, { 108, 62 } }; /* to, from: capital and small ie */
+        int i, x, y;
+
+        for (i = 0; i < 2; i++)
+            for (y = 0; y < CELL_H; y++)
+                for (x = 0; x < CELL_W; x++)
+                    PixSet(p, stride, (s_Yo[i][0] % ATLAS_COLS) * CELL_W + x, (s_Yo[i][0] / ATLAS_COLS) * CELL_H + y,
+                           PixGet(p, stride, (s_Yo[i][1] % ATLAS_COLS) * CELL_W + x,
+                                  (s_Yo[i][1] / ATLAS_COLS) * CELL_H + y));
     }
 
     SH_LOG("[FONT] Cyrillic atlas built into FONT16 (%d cells)",
@@ -1562,6 +1588,753 @@ int Font_IsTextGlyphPrim(int tpage, int clut)
            !(s_RussianLayoutActive && Font_RuHiresImage(NULL, NULL) != NULL);
 }
 
+/* TrueType faces drawn into the 21x6 grid a hi-res font pack uses, so everything
+ * downstream treats the result as that image. The look is the atlas's own, laid
+ * over the face's outlines: capitals twelve rows tall on the same baseline, the
+ * same shading from the middle of a letter outward, the same small shadow, and
+ * each Latin letter across the columns the atlas's own letter inks.
+ *
+ * gamedata/font/russian.ttf replaces the Cyrillic atlas and brings its own
+ * letter spacing; two cells no text reaches (94 and 108) take the letters that
+ * atlas never had. The face named by default_font replaces the Latin atlas
+ * where no font pack is installed, and Cyrillic too when there is no
+ * russian.ttf. Latin letters keep the game's advances, so no line of text
+ * changes length. */
+#define RU_TTF_PATH        "gamedata/font/russian.ttf"
+#define FONT_TTF_SCALE     FontTtfScale()
+#define FONT_TTF_CAP_ROWS  12 /* the atlas's capitals: rows 0-11, baseline under them */
+#define FONT_TTF_INK_COLS  11 /* a cell less the column its shadow falls in */
+#define FONT_TTF_DESC_ROWS 3.2f
+#define FONT_TTF_SHADOW_PX ((FONT_TTF_SCALE * 3 + 2) / 4) /* three quarters of a native pixel, down and right */
+#define FONT_TTF_STRETCH   1.15f /* the most a letter is widened toward the atlas's own */
+#define FONT_TTF_MARK_COL  5.5f /* where the atlas centres its two combining marks */
+#define RU_CELL_YO_UPPER   94
+#define RU_CELL_YO_LOWER   108
+
+static int            s_RuTtfLive;
+static const char*    s_RuTtfSource = RU_TTF_PATH;
+static char           s_FacePath[96];
+static int            s_FaceProbed;
+static int            s_FaceOn;
+static unsigned char* s_LatinFace; /* pristine, PAL-shaped */
+static int            s_LatinFaceW, s_LatinFaceH;
+static int            s_LatinFaceProbed;
+static unsigned char* s_LatinFacePl; /* the eight Polish cells, side by side */
+
+/* Image pixels per native pixel, chosen once from the window: about one and a
+ * half texels per screen pixel. The image is sampled unfiltered (its cells have
+ * no gutters), so a much finer one would only be thinned out again, raggedly.
+ * Twelve is where the US strip reaches the widest texture every card takes. */
+static int FontTtfScale(void)
+{
+    extern int g_windowHeight;
+    static int s_scale;
+
+    if (s_scale == 0)
+    {
+        s_scale = (g_windowHeight * 3 + 479) / 480;
+        s_scale = s_scale < 4 ? 4 : (s_scale > 12 ? 12 : s_scale);
+    }
+    return s_scale;
+}
+
+typedef struct
+{
+    unsigned char* data;
+    stbtt_fontinfo info;
+    float          scale; /* font units to image pixels */
+    float          xTop;  /* image pixels from the baseline to the top of a lowercase x */
+} s_TtfFace;
+
+static int FontTtfOpen(s_TtfFace* f, const char* path, int capital, int lowerX)
+{
+    unsigned int size = 0;
+    int          x0, y0, x1, y1;
+    FILE*        probe = fopen(path, "rb");
+
+    if (probe == NULL)
+        return 0;
+    fclose(probe);
+    f->data = FontReadFile(path, &size, 32L << 20);
+    if (f->data == NULL)
+        return 0;
+    if (!stbtt_InitFont(&f->info, f->data, stbtt_GetFontOffsetForIndex(f->data, 0)) ||
+        stbtt_FindGlyphIndex(&f->info, capital) == 0 ||
+        !stbtt_GetCodepointBox(&f->info, capital, &x0, &y0, &x1, &y1) || y1 <= 0)
+    {
+        SH_WARN("[FONT] %s is not a TrueType face with the letters needed - ignored", path);
+        free(f->data);
+        f->data = NULL;
+        return 0;
+    }
+    f->scale = (float)(FONT_TTF_CAP_ROWS * FONT_TTF_SCALE) / (float)y1;
+    f->xTop  = 0.0f;
+    if (stbtt_FindGlyphIndex(&f->info, lowerX) != 0 &&
+        stbtt_GetCodepointBox(&f->info, lowerX, &x0, &y0, &x1, &y1) && y1 > 0)
+        f->xTop = (float)y1 * f->scale;
+    if (f->xTop >= (float)((FONT_TTF_CAP_ROWS - 1) * FONT_TTF_SCALE))
+        f->xTop = 0.0f;
+    return 1;
+}
+
+#define FONT_TTF_LOWER 1 /* the body ends at the x-height */
+#define FONT_TTF_SIT   2 /* stands on the baseline, as the atlas stands its inverted marks */
+
+/* Letters whose body ends at the x-height: what rises above it is an accent or
+ * an ascender, and only that part gives way when the letter is too tall. */
+static int FontTtfFlags(unsigned int cp)
+{
+    if (cp == 0xA1 || cp == 0xBF)
+        return FONT_TTF_SIT;
+    return ((cp >= 'a' && cp <= 'z') || cp == 0xA8 || cp == 0xB4 || cp == 0x2D9 ||
+            (cp >= 0xDF && cp <= 0xFF && cp != 0xF7) || cp == 0x153 ||
+            cp == 0x105 || cp == 0x119 || cp == 0x142 || cp == 0x17C ||
+            (cp >= 0x430 && cp <= 0x45F)) ? FONT_TTF_LOWER : 0;
+}
+
+/* The marks these bytes draw in the game's atlas (cells below the letters). 0 =
+ * the cell keeps the atlas's own art. */
+static unsigned int FontTtfSymbol(int cell, unsigned int* alt)
+{
+    switch (cell)
+    {
+        case 3:  return '=';
+        case 6:  *alt = '-';  return 0x2013;
+        case 22: *alt = '-';  return 0x2014;
+        case 25: return 0;
+        case 52: *alt = '"';  return 0x201C;
+        case 53: return '!';
+        case 54: *alt = '"';  return 0x201D;
+        case 55: return '&';
+        case 56: return 0;
+        case 57: return 0x27;
+        default: break;
+    }
+    return (unsigned int)(cell + GLYPH_TABLE_ASCII_OFFSET);
+}
+
+static unsigned int FontRuTtfCodepoint(int cell, unsigned int* alt)
+{
+    static const unsigned short lower[31] = {
+        0x430, 0x431, 0x432, 0x433, 0x434, 0x436, 0x437, 0x438, 0x439, 0x43A, 0x43B,
+        0x43C, 0x43D, 0x451, 0x43F, 0x440, 0,     0x442, 0x443, 0x444, 0x445, 0x446,
+        0,     0x448, 0x449, 0x44A, 0x44B, 0,     0x44D, 0x44E, 0x44F
+    };
+
+    *alt = 0;
+    if (cell >= 95)
+        return lower[cell - 95];
+    if (cell == RU_CELL_YO_UPPER)
+        return 0x401;
+    if (cell == 93)
+        return 0x44C;
+    if (cell == 92)
+        return 0x447;
+    if (cell == 91)
+        return 0;
+    if (cell == 90)
+        return 0x42D;
+    if (cell >= 84)
+        return 0x42Au + (unsigned int)(cell - 84);
+    if (cell >= 58)
+        return (unsigned int)('a' + cell - 58);
+    if (cell >= 26 && cell <= 51)
+        return 0x410u + (unsigned int)(cell - 26);
+    return FontTtfSymbol(cell, alt);
+}
+
+/* The PAL atlas, cell for cell. Cells 90, 91, 101 and 109 are blank there and
+ * belong to the language packs; 88 and 106 are blank too but are where the
+ * drawer looks for a-tilde and o-tilde. */
+static unsigned int FontLatinCodepoint(int cell, unsigned int* alt)
+{
+    *alt = 0;
+    if (cell < 84)
+        return FontTtfSymbol(cell, alt);
+    switch (cell)
+    {
+        case 90: case 91: case 101: case 109: return 0;
+        case 108: return 0xD7;
+        case 114: return 0xA8;
+        case 115: return 0xBF;
+        case 116: return 0xA1;
+        case 117: return 0xC7;
+        case 118: return 0x153;
+        case 119: return 0xB4;
+        default:  break;
+    }
+    return (cell < 114) ? (unsigned int)(cell + 0x8B) : 0;
+}
+
+/* The atlas's shading as the hi-res redraw of it has it: lightest across the
+ * middle of a capital, darker toward its top and, less so, its foot. */
+static int FontTtfShade(float row)
+{
+    float v = (row < 6.0f) ? 177.0f + 13.0f * row : 255.0f - 8.3f * (row - 6.0f);
+
+    return v > 255.0f ? 255 : (v < 177.0f ? 177 : (int)v);
+}
+
+/* Coverage into the cell at (ox, oy): the shading, over the shadow. */
+static void FontTtfInkCell(const unsigned char* cov, unsigned char* rgba, int W, int ox, int oy)
+{
+    const int S = FONT_TTF_SCALE;
+    const int cw = CELL_W * S, ch = CELL_H * S;
+    const int sh = FONT_TTF_SHADOW_PX;
+    int       x, y;
+
+    for (y = 0; y < ch; y++)
+    {
+        const int shade = FontTtfShade(((float)y + 0.5f) / (float)S - 0.5f);
+
+        for (x = 0; x < cw; x++)
+        {
+            const int      fa = cov[y * cw + x];
+            const int      sa = (x >= sh && y >= sh) ? cov[(y - sh) * cw + (x - sh)] : 0;
+            const int      a  = fa + (sa * (255 - fa)) / 255;
+            unsigned char* o  = &rgba[((size_t)(oy + y) * W + ox + x) * 4];
+
+            if (a > 0)
+            {
+                o[0] = o[1] = o[2] = (unsigned char)((shade * fa + (a - fa)) / a);
+                o[3] = (unsigned char)a;
+            }
+            else
+            {
+                o[0] = o[1] = o[2] = o[3] = 0;
+            }
+        }
+    }
+}
+
+/* The star the atlas keeps at '@', which no text face carries. */
+static void FontTtfStarCell(unsigned char* rgba, int W, int ox, int oy, unsigned char* cov)
+{
+    const int   S = FONT_TTF_SCALE;
+    const int   cw = CELL_W * S, ch = CELL_H * S;
+    const float cx = 5.9f * (float)S, cy = 7.2f * (float)S, R = 5.9f * (float)S, r = R * 0.40f;
+    float       px[10], py[10];
+    int         i, x, y, sub;
+
+    for (i = 0; i < 10; i++)
+    {
+        const float a = (float)i * 0.6283185f;
+        const float d = (i & 1) ? r : R;
+
+        px[i] = cx + d * sinf(a);
+        py[i] = cy - d * cosf(a);
+    }
+    memset(cov, 0, (size_t)cw * (size_t)ch);
+    for (y = 0; y < ch; y++)
+    {
+        for (x = 0; x < cw; x++)
+        {
+            int hits = 0;
+
+            for (sub = 0; sub < 4; sub++)
+            {
+                const float sxp = (float)x + 0.25f + 0.5f * (float)(sub & 1);
+                const float syp = (float)y + 0.25f + 0.5f * (float)(sub >> 1);
+                int         in = 0, j = 9;
+
+                for (i = 0; i < 10; j = i++)
+                    if (((py[i] > syp) != (py[j] > syp)) &&
+                        (sxp < (px[j] - px[i]) * (syp - py[i]) / (py[j] - py[i]) + px[i]))
+                        in = !in;
+                hits += in;
+            }
+            cov[y * cw + x] = (unsigned char)(hits * 255 / 4);
+        }
+    }
+    FontTtfInkCell(cov, rgba, W, ox, oy);
+}
+
+/* One letter into the cell at (ox, oy). fitAdv < 0: the face's own spacing, the
+ * advance returned through outAdv. Otherwise the game's spacing stands and the
+ * letter is fitted to it: across the columns boxL..boxR the atlas's own letter
+ * inks when it has one (boxR > boxL), else from the left of its advance, or for
+ * fitAdv == 0, a combining mark, centred where the atlas centres its own.
+ * Returns 0 for a glyph with no outline. */
+static int FontTtfDrawCell(const s_TtfFace* f, int glyph, int flags, int fitAdv, int boxL, int boxR,
+                           unsigned char* rgba, int W, int ox, int oy,
+                           unsigned char* cov, int* outAdv)
+{
+    const int      S = FONT_TTF_SCALE;
+    const int      cw = CELL_W * S, ch = CELL_H * S;
+    const float    base = (float)(FONT_TTF_CAP_ROWS * S);
+    float          sx = f->scale, asc, desc, inkW, pivot, ka = 1.0f, dk = 1.0f, lift = 0.0f;
+    int            adv = 0, lsb = 0, x0, y0, x1, y1, x, y, gw, gh, left;
+    unsigned char* raw;
+
+    stbtt_GetGlyphHMetrics(&f->info, glyph, &adv, &lsb);
+    adv = (int)((float)adv * f->scale / (float)S + 0.5f);
+    if (outAdv)
+        *outAdv = adv < 1 ? 1 : (adv > 14 ? 14 : adv);
+    if (!stbtt_GetGlyphBox(&f->info, glyph, &x0, &y0, &x1, &y1))
+        return 0;
+
+    /* A letter taller or deeper than its cell is pressed to fit, as the atlas
+     * presses its own breve into the capital's height. Only the part that
+     * overflows gives: pressing a whole lowercase letter would drop its top
+     * below the letters beside it. */
+    asc   = (float)y1 * f->scale;
+    desc  = (float)(-y0) * f->scale;
+    pivot = (flags & FONT_TTF_LOWER) ? f->xTop : 0.0f;
+    if ((flags & FONT_TTF_SIT) && desc > 0.0f)
+    {
+        lift  = desc;
+        asc  += desc;
+        desc  = 0.0f;
+    }
+    if (asc > base && asc > pivot)
+        ka = (base - pivot) / (asc - pivot);
+    if (desc > FONT_TTF_DESC_ROWS * (float)S)
+        dk = (FONT_TTF_DESC_ROWS * (float)S) / desc;
+
+    inkW = (float)(x1 - x0) * f->scale;
+    if (fitAdv < 0)
+    {
+        float lead = (x0 > 0) ? (float)x0 * f->scale : 0.0f;
+
+        if (lead + inkW > (float)(FONT_TTF_INK_COLS * S))
+        {
+            float k = (float)(FONT_TTF_INK_COLS * S) / (lead + inkW);
+
+            sx   *= k;
+            lead *= k;
+            if (outAdv)
+                *outAdv = CELL_W;
+        }
+        left = (int)(lead + 0.5f);
+    }
+    else if (boxR > boxL)
+    {
+        const float want = (float)((boxR - boxL) * S);
+        float       k    = want / inkW;
+
+        if (k > FONT_TTF_STRETCH)
+            k = FONT_TTF_STRETCH;
+        sx   *= k;
+        left  = (int)((float)(boxL * S) + (want - inkW * k) * 0.5f + 0.5f);
+    }
+    else if (fitAdv == 0)
+    {
+        left = (int)(FONT_TTF_MARK_COL * (float)S - inkW * 0.5f + 0.5f);
+    }
+    else
+    {
+        int   cols = (fitAdv - 1 < FONT_TTF_INK_COLS) ? fitAdv - 1 : FONT_TTF_INK_COLS;
+        float lim  = (float)((cols < 1 ? 1 : cols) * S);
+
+        if (inkW > lim)
+            sx *= lim / inkW;
+        left = 0;
+    }
+    if (left < 0)
+        left = 0;
+
+    stbtt_GetGlyphBitmapBox(&f->info, glyph, sx, f->scale, &x0, &y0, &x1, &y1);
+    gw = x1 - x0;
+    gh = y1 - y0;
+    if (gw > cw - left)
+        gw = cw - left;
+    if (gw <= 0 || gh <= 0)
+        return 0;
+    raw = (unsigned char*)calloc((size_t)gw, (size_t)gh);
+    if (raw == NULL)
+        return 0;
+    stbtt_MakeGlyphBitmap(&f->info, raw, gw, gh, gw, sx, f->scale, glyph);
+
+    memset(cov, 0, (size_t)cw * (size_t)ch);
+    for (y = 0; y < ch; y++)
+    {
+        const float h  = base - ((float)y + 0.5f);
+        const float hs = (h > pivot) ? pivot + (h - pivot) / ka : ((h < 0.0f) ? h / dk : h);
+        const float fr = (float)(-y0) - (hs - lift) - 0.5f;
+        int         r0 = (int)fr, r1;
+        float       t  = fr - (float)r0;
+
+        if (fr < 0.0f || r0 >= gh)
+            continue;
+        r1 = (r0 + 1 < gh) ? r0 + 1 : r0;
+        for (x = 0; x < gw; x++)
+            cov[y * cw + left + x] =
+                (unsigned char)((float)raw[r0 * gw + x] * (1.0f - t) + (float)raw[r1 * gw + x] * t + 0.5f);
+    }
+    free(raw);
+    FontTtfInkCell(cov, rgba, W, ox, oy);
+    return 1;
+}
+
+/* A cell of 4bpp atlas art, enlarged. The font's palette is a grey ramp. */
+static void FontTtfNativeCell(unsigned char* rgba, int W, int cell, const unsigned char* pix,
+                              int stride, int px, int py)
+{
+    const int S  = FONT_TTF_SCALE;
+    const int ox = (cell % ATLAS_COLS) * CELL_W * S, oy = (cell / ATLAS_COLS) * CELL_H * S;
+    int       x, y;
+
+    for (y = 0; y < CELL_H * S; y++)
+    {
+        for (x = 0; x < CELL_W * S; x++)
+        {
+            const int      v = (int)PixGet(pix, stride, px + x / S, py + y / S);
+            unsigned char* o = &rgba[((size_t)(oy + y) * W + ox + x) * 4];
+
+            if (v != 0)
+            {
+                o[0] = o[1] = o[2] = (unsigned char)(v == 1 ? 16 : v * 16 + 8);
+                o[3] = 255;
+            }
+        }
+    }
+}
+
+/* Whether the built-in font may draw, leaving aside the HD Font switch: never
+ * at the PSX's own resolution, where its detail cannot show, and under the
+ * launcher's presets never on Original. */
+int Font_DefaultFaceEligible(void)
+{
+    const char* name = g_PcConfig.defaultFont;
+
+    if (name[0] == '\0' || strcmp(name, "none") == 0 || strpbrk(name, "/\\:") != NULL)
+        return 0;
+    if (g_PcConfig.nativeResolution)
+        return 0;
+    return !g_PcConfig.simpleMode || PcConfig_SimplePresetDetect() != PC_SIMPLE_ORIGINAL;
+}
+
+/* The presets switch it on by themselves; the HD Font row belongs to the
+ * advanced settings. */
+static int FontFaceWanted(void)
+{
+    return Font_DefaultFaceEligible() && (g_PcConfig.simpleMode || g_PcConfig.hdFont != 0);
+}
+
+static const char* FontFacePath(void)
+{
+    if (!s_FaceProbed)
+    {
+        s_FaceProbed = 1;
+        s_FaceOn     = FontFaceWanted();
+        if (s_FaceOn)
+            snprintf(s_FacePath, sizeof(s_FacePath), "gamedata/font/%s", g_PcConfig.defaultFont);
+        else
+            SH_LOG("[FONT] built-in font off (default_font = %s, hd_font = %d, native resolution %d, simple mode %d)",
+                   g_PcConfig.defaultFont, g_PcConfig.hdFont, g_PcConfig.nativeResolution, g_PcConfig.simpleMode);
+    }
+    return s_FaceOn ? s_FacePath : NULL;
+}
+
+static void FontRuWidthsSync(void)
+{
+    Font_RuHiresImage(NULL, NULL);
+    memcpy(s_RuWidths, s_RuTtfLive ? s_RuTtfWidths : FONT_RU_WIDTHS, sizeof(s_RuWidths));
+    if (!s_RuTtfLive && s_RuYoCells)
+    {
+        s_RuWidths[RU_CELL_YO_UPPER] = FONT_RU_WIDTHS[31];
+        s_RuWidths[RU_CELL_YO_LOWER] = FONT_RU_WIDTHS[62];
+    }
+}
+
+void Font_DefaultFaceRefresh(int force)
+{
+    if (!force && (!s_FaceProbed || FontFaceWanted() == s_FaceOn))
+        return;
+
+    free(s_LatinFace);
+    free(s_LatinFacePl);
+    free(s_HiresGridHd);
+    free(s_HiresRuHd);
+    s_LatinFace = s_LatinFacePl = s_HiresGridHd = s_HiresRuHd = NULL;
+    s_LatinFaceProbed = s_HiresGridHdProbed = s_HiresRuHdProbed = 0;
+    s_RuTtfLive       = 0;
+    s_FaceProbed      = 0;
+    s_FaceOn          = 0;
+
+    if (s_RussianLayoutActive)
+        FontRuWidthsSync();
+    /* The read's post-load drops the override with the upload and registers
+     * the one now wanted, exactly as after a language switch. */
+    Fs_QueueStartReadTim(FILE_1ST_FONT16_TIM, FS_BUFFER_1, &g_Font16AtlasImg);
+    Font_HiresGridSync();
+    SH_LOG("[FONT] built-in font %s", FontFaceWanted() ? "switched on" : "switched off");
+}
+
+static unsigned char* FontRuBuildFromTtf(int* outW, int* outH)
+{
+    const int      S = FONT_TTF_SCALE;
+    const int      W = FONT_PAGE_PX * S, H = CELL_H * 6 * S;
+    unsigned char* rgba;
+    unsigned char* cov;
+    s_TtfFace      face;
+    int            cell, drawn = 0;
+
+    s_RuTtfSource = RU_TTF_PATH;
+    if (!FontTtfOpen(&face, RU_TTF_PATH, 0x41D, 0x445))
+    {
+        s_RuTtfSource = FontFacePath();
+        if (s_RuTtfSource == NULL || !FontTtfOpen(&face, s_RuTtfSource, 0x41D, 0x445))
+            return NULL;
+    }
+
+    rgba = (unsigned char*)calloc((size_t)W * (size_t)H, 4);
+    cov  = (unsigned char*)malloc((size_t)(CELL_W * S) * (size_t)(CELL_H * S));
+    if (rgba == NULL || cov == NULL)
+    {
+        free(rgba);
+        free(cov);
+        free(face.data);
+        return NULL;
+    }
+
+    for (cell = 0; cell < 126; cell++)
+    {
+        unsigned int alt = 0;
+        unsigned int cp  = FontRuTtfCodepoint(cell, &alt);
+        int          glyph = (cp != 0) ? stbtt_FindGlyphIndex(&face.info, (int)cp) : 0;
+        int          adv = 0;
+
+        if (glyph == 0 && alt != 0)
+            glyph = stbtt_FindGlyphIndex(&face.info, (int)alt);
+        s_RuTtfWidths[cell] = FONT_RU_WIDTHS[cell];
+
+        if (cell == 25)
+        {
+            FontTtfStarCell(rgba, W, (cell % ATLAS_COLS) * CELL_W * S, (cell / ATLAS_COLS) * CELL_H * S, cov);
+            continue;
+        }
+        if (glyph == 0)
+        {
+            FontTtfNativeCell(rgba, W, cell, FONT_RU_ATLAS[cell], CELL_W / 2, 0, 0);
+            continue;
+        }
+        drawn += FontTtfDrawCell(&face, glyph, FontTtfFlags(cp), -1, 0, 0, rgba, W,
+                                 (cell % ATLAS_COLS) * CELL_W * S, (cell / ATLAS_COLS) * CELL_H * S,
+                                 cov, &adv);
+        s_RuTtfWidths[cell] = (unsigned char)adv;
+    }
+
+    free(cov);
+    free(face.data);
+    s_RuTtfLive = 1;
+    SH_LOG("[FONT] Cyrillic font drawn from %s: %d letters at %dx (%dx%d)", s_RuTtfSource, drawn, S, W, H);
+    *outW = W;
+    *outH = H;
+    return rgba;
+}
+
+/* The Latin atlas from the default face, with the game's advances. A cell the
+ * face has no letter for keeps the atlas's own art, enlarged. */
+static void FontLatinFaceBuild(void)
+{
+    static const struct { unsigned char cell; unsigned short cp; } s_Pl[8] = {
+        { PL_CELL_a_OGONEK, 0x105 }, { PL_CELL_e_OGONEK, 0x119 }, { PL_CELL_l_STROKE, 0x142 },
+        { PL_CELL_z_DOT, 0x17C },    { PL_CELL_A_OGONEK, 0x104 }, { PL_CELL_E_OGONEK, 0x118 },
+        { PL_CELL_L_STROKE, 0x141 }, { PL_CELL_DOT_MARK, 0x2D9 }
+    };
+    const int      S = FONT_TTF_SCALE;
+    const int      W = FONT_PAGE_PX * S, H = CELL_H * 6 * S;
+    const int      cw = CELL_W * S, ch = CELL_H * S;
+    const char*    path = FontFacePath();
+    unsigned int   size = 0;
+    unsigned char* raw;
+    unsigned char* rgba;
+    unsigned char* cov;
+    unsigned char* pl;
+    FILE*          pack;
+    TIM_IMAGE      tim;
+    s_TtfFace      face;
+    int            cell, i, drawn = 0, plOk = 1;
+
+    s_LatinFaceProbed = 1;
+    if (path == NULL)
+        return;
+    /* A font pack the player installed wins, whatever its shape. */
+    pack = Pc_LooseFOpen(HD_FONT_PATH, "rb");
+    if (pack != NULL)
+    {
+        fclose(pack);
+        return;
+    }
+    if (!FontTtfOpen(&face, path, 'H', 'x'))
+        return;
+
+    raw  = FontReadFile(EUR_ATLAS_PATH, &size, 1L << 20);
+    rgba = (unsigned char*)calloc((size_t)W * (size_t)H, 4);
+    pl   = (unsigned char*)calloc((size_t)cw * 8 * (size_t)ch, 4);
+    cov  = (unsigned char*)malloc((size_t)cw * (size_t)ch);
+    if (raw != NULL)
+    {
+        OpenTIM((u_long*)raw);
+        if (ReadTIM(&tim) == NULL || tim.prect == NULL || tim.prect->w != GRID_VRAM_W ||
+            tim.prect->h != GRID_VRAM_H)
+        {
+            free(raw);
+            raw = NULL;
+        }
+    }
+    if (raw == NULL || rgba == NULL || pl == NULL || cov == NULL)
+    {
+        free(raw);
+        free(rgba);
+        free(pl);
+        free(cov);
+        free(face.data);
+        return;
+    }
+
+    for (cell = 0; cell < 126; cell++)
+    {
+        unsigned int alt = 0;
+        unsigned int cp  = FontLatinCodepoint(cell, &alt);
+        int          glyph = (cp != 0) ? stbtt_FindGlyphIndex(&face.info, (int)cp) : 0;
+        int          adv = s_GlyphWidths_EUR_PL[cell];
+        const int    px = (cell % ATLAS_COLS) * CELL_W, py = (cell / ATLAS_COLS) * CELL_H;
+        int          boxL = CELL_W, boxR = 0, x, y;
+
+        if (glyph == 0 && alt != 0)
+            glyph = stbtt_FindGlyphIndex(&face.info, (int)alt);
+        if (cell == 25)
+        {
+            FontTtfStarCell(rgba, W, px * S, py * S, cov);
+            continue;
+        }
+        if (glyph == 0 || (adv == 0 && cell != 114 && cell != 119))
+        {
+            FontTtfNativeCell(rgba, W, cell, (const unsigned char*)tim.paddr, GRID_VRAM_W * 2, px, py);
+            continue;
+        }
+        /* Palette entry 1 is the atlas's shadow; the letter is what is lighter. */
+        for (y = 0; y < CELL_H; y++)
+            for (x = 0; x < CELL_W; x++)
+                if (PixGet((const unsigned char*)tim.paddr, GRID_VRAM_W * 2, px + x, py + y) > 1)
+                {
+                    if (x < boxL) boxL = x;
+                    if (x + 1 > boxR) boxR = x + 1;
+                }
+        drawn += FontTtfDrawCell(&face, glyph, FontTtfFlags(cp), adv, boxL, boxR, rgba, W,
+                                 px * S, py * S, cov, NULL);
+    }
+    for (i = 0; i < 8; i++)
+    {
+        int glyph = stbtt_FindGlyphIndex(&face.info, s_Pl[i].cp);
+
+        if (glyph == 0 ||
+            !FontTtfDrawCell(&face, glyph, FontTtfFlags(s_Pl[i].cp), s_GlyphWidths_EUR_PL[s_Pl[i].cell],
+                             0, 0, pl, cw * 8, i * cw, 0, cov, NULL))
+            plOk = 0;
+    }
+
+    free(cov);
+    free(raw);
+    free(face.data);
+    if (!plOk)
+    {
+        free(pl);
+        pl = NULL;
+    }
+    s_LatinFace   = rgba;
+    s_LatinFaceW  = W;
+    s_LatinFaceH  = H;
+    s_LatinFacePl = pl;
+    SH_LOG("[FONT] Latin font drawn from %s: %d letters at %dx (%dx%d)", path, drawn, S, W, H);
+}
+
+unsigned char* Font_DefaultFaceImage(int* outW, int* outH)
+{
+    static const unsigned char s_PlCells[8] = {
+        PL_CELL_a_OGONEK, PL_CELL_e_OGONEK, PL_CELL_l_STROKE, PL_CELL_z_DOT,
+        PL_CELL_A_OGONEK, PL_CELL_E_OGONEK, PL_CELL_L_STROKE, PL_CELL_DOT_MARK
+    };
+    const int      cw = CELL_W * FONT_TTF_SCALE, ch = CELL_H * FONT_TTF_SCALE;
+    unsigned char* copy;
+    size_t         bytes;
+    int            i, y;
+
+    if (!s_LatinFaceProbed)
+        FontLatinFaceBuild();
+    /* Polish letters with no face glyph exist only as 4bpp patches, which an
+     * image laid over the atlas would hide. */
+    if (s_LatinFace == NULL || (s_PolishLayoutActive && s_LatinFacePl == NULL))
+        return NULL;
+
+    bytes = (size_t)s_LatinFaceW * (size_t)s_LatinFaceH * 4;
+    copy  = (unsigned char*)malloc(bytes);
+    if (copy == NULL)
+        return NULL;
+    memcpy(copy, s_LatinFace, bytes);
+    if (s_PolishLayoutActive)
+    {
+        for (i = 0; i < 8; i++)
+        {
+            const int ox = (s_PlCells[i] % ATLAS_COLS) * cw, oy = (s_PlCells[i] / ATLAS_COLS) * ch;
+
+            for (y = 0; y < ch; y++)
+                memcpy(&copy[((size_t)(oy + y) * s_LatinFaceW + ox) * 4],
+                       &s_LatinFacePl[((size_t)y * cw * 8 + (size_t)i * cw) * 4], (size_t)cw * 4);
+        }
+    }
+    *outW = s_LatinFaceW;
+    *outH = s_LatinFaceH;
+    return copy;
+}
+
+/* The face's letters are Latin; a fan disc's repainted atlas is not. Only an
+ * atlas whose 84 base cells are the retail ones may be covered. A US strip
+ * keeps the grid's rows side by side, a page apart. */
+int Font_AtlasIsRetailLatin(const void* pixels, int widthWords, int height)
+{
+    static unsigned char* s_Ref; /* eur16.tim, kept */
+    static const void*    s_RefPix;
+    const int             strip = (height < CELL_H * 4);
+    int                   cell, x, y;
+
+    if (pixels == NULL || widthWords * 4 < (strip ? FONT_PAGE_PX * 4 : ATLAS_COLS * CELL_W) || height < CELL_H)
+        return 0;
+    if (s_Ref == NULL)
+    {
+        unsigned int size = 0;
+        TIM_IMAGE    tim;
+
+        s_Ref = FontReadFile(EUR_ATLAS_PATH, &size, 1L << 20);
+        if (s_Ref == NULL)
+            return 0;
+        OpenTIM((u_long*)s_Ref);
+        if (ReadTIM(&tim) != NULL && tim.prect != NULL && tim.prect->w == GRID_VRAM_W &&
+            tim.prect->h == GRID_VRAM_H)
+            s_RefPix = tim.paddr;
+    }
+    if (s_RefPix == NULL)
+        return 0;
+
+    for (cell = 0; cell < 84; cell++)
+    {
+        const int rx = (cell % ATLAS_COLS) * CELL_W, ry = (cell / ATLAS_COLS) * CELL_H;
+        const int px = strip ? (cell / ATLAS_COLS) * FONT_PAGE_PX + rx : rx, py = strip ? 0 : ry;
+
+        for (y = 0; y < CELL_H; y++)
+            for (x = 0; x < CELL_W; x++)
+                if (PixGet((const unsigned char*)pixels, widthWords * 2, px + x, py + y) !=
+                    PixGet((const unsigned char*)s_RefPix, GRID_VRAM_W * 2, rx + x, ry + y))
+                {
+                    SH_LOG("[FONT] this disc's letters are not the retail ones (cell %d differs); "
+                           "the default font leaves them alone", cell);
+                    return 0;
+                }
+    }
+    return 1;
+}
+
+int Font_RuTtfLive(void)
+{
+    /* What the text now on screen was encoded for, not what draws it. */
+    if (s_RussianLayoutActive)
+        return s_RuYoCells;
+    Font_RuHiresImage(NULL, NULL);
+    return s_RuTtfLive;
+}
+
 const unsigned char* Font_RuHiresImage(int* outW, int* outH)
 {
     if (!s_HiresRuHdProbed)
@@ -1605,6 +2378,9 @@ const unsigned char* Font_RuHiresImage(int* outW, int* outH)
             }
         }
         free(buf);
+        /* A drawn font installed by the user wins over the face. */
+        if (s_HiresRuHd == NULL)
+            s_HiresRuHd = FontRuBuildFromTtf(&s_HiresRuHdW, &s_HiresRuHdH);
     }
     if (outW) *outW = s_HiresRuHdW;
     if (outH) *outH = s_HiresRuHdH;
@@ -1697,6 +2473,7 @@ static unsigned char* FontHiresGridFromTim(int* outW, int* outH)
 void Font_HiresGridSync(void)
 {
     unsigned char*     rgba = NULL;
+    unsigned char*     face = NULL;
     int                w = 0, h = 0;
     int                fromHd;
     int                flags;
@@ -1715,15 +2492,18 @@ void Font_HiresGridSync(void)
     if (!s_HiresGridHdProbed)
         FontHiresGridProbeHd();
 
+    if (!s_RussianLayoutActive && s_HiresGridHd == NULL)
+        face = Font_DefaultFaceImage(&w, &h);
     fromHd = s_RussianLayoutActive ? (Font_RuHiresImage(NULL, NULL) != NULL)
-                                   : (s_HiresGridHd != NULL);
+                                   : (s_HiresGridHd != NULL || face != NULL);
     flags  = (s_PolishLayoutActive ? 1 : 0) | (s_PtLayoutActive ? 2 : 0) |
              (s_RussianLayoutActive ? 4 : 0) | (Pc_RuDiscNeedsEFix() ? 8 : 0);
-    hash   = 0x464F4E5447524944ull ^ ((unsigned long long)(fromHd ? 1 : 2) << 8) ^
+    hash   = 0x464F4E5447524944ull ^ ((unsigned long long)(face ? 3 : fromHd ? 1 : 2) << 8) ^
              (unsigned long long)flags;
     if (s_HiresGridRegistered && hash == s_HiresGridHash)
     {
         s_HiresGridLive = 1;
+        free(face);
         return;
     }
 
@@ -1735,6 +2515,11 @@ void Font_HiresGridSync(void)
         rgba = (unsigned char*)malloc(bytes);
         if (rgba != NULL)
             memcpy(rgba, ru, bytes);
+    }
+    else if (face != NULL)
+    {
+        rgba = face;
+        Font_PatchPackGlyphsHires(rgba, w, h, Font_HiresAtlasScale(w, h));
     }
     else if (fromHd)
     {
@@ -1775,7 +2560,8 @@ void Font_HiresGridSync(void)
             s_HiresGridRegistered = 1;
             s_HiresGridHash       = hash;
             SH_LOG("[FONT] PAL grid backed by a pinned %dx%d override from %s",
-                   w, h, !fromHd ? EUR_ATLAS_PATH : s_RussianLayoutActive ? HD_FONT_RU_PATH : HD_FONT_PATH);
+                   w, h, !fromHd ? EUR_ATLAS_PATH : face != NULL ? s_FacePath :
+                   !s_RussianLayoutActive ? HD_FONT_PATH : s_RuTtfLive ? s_RuTtfSource : HD_FONT_RU_PATH);
             return;
         }
     }

@@ -792,6 +792,18 @@ void HangedScratcher_Control_9(s_SubCharacter* scratcher)
         Collision_SurfaceGet(&surface, scratcher->position.vx, scratcher->position.vz);
         if (scratcher->health > Q12(100.0f) || surface.groundType == GroundType_7)
         {
+#ifdef SH_PC_PORT
+            /* Over this ground a scratcher on the ceiling cannot die: the
+             * damage code puts a killing blow back to 1 health there. That
+             * check is made where it was hit, this one where the blow left
+             * it. Killed beside such ground and knocked over it, it went back
+             * to the hunt with 0 health, which nothing can damage or aim at
+             * again. The same rule here keeps it an enemy that can be hit. */
+            if (scratcher->health <= Q12(0.0f))
+            {
+                scratcher->health = 1;
+            }
+#endif
             if (scratcherProps.flags & HangedScratcherFlag_1)
             {
                 scratcher->model.controlState = HangedScratcherControl_8;

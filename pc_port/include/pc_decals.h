@@ -33,6 +33,8 @@ void Pc_DecalsDraw(GsOT* ot);
 /* A world object (a model a map places itself, outside its chunks) as it is
  * drawn this frame, so the surface test at an impact can see it. */
 void Pc_DecalsNoteWorldObject(const s_ModelHeader* modelHdr, const MATRIX* worldMat);
+/* The i-th world object of the last frame drawn whole; 0 past the end. */
+int  Pc_DecalsWorldObject(int i, const s_ModelHeader** outModelHdr, const MATRIX** outWorldMat);
 
 /* Clear the decal FIFO and mark the pool-slot texture for re-registration.
  * Call where HiresOverride_PoolSlotsReset runs (map init frees the slot). */

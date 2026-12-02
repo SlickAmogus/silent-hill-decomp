@@ -117,6 +117,17 @@ void Pc_DecalsNoteWorldObject(const s_ModelHeader* modelHdr, const MATRIX* world
     s_objCurCount++;
 }
 
+int Pc_DecalsWorldObject(int i, const s_ModelHeader** outModelHdr, const MATRIX** outWorldMat)
+{
+    if (i < 0 || i >= s_objLastCount)
+    {
+        return 0;
+    }
+    *outModelHdr = s_objLast[i].modelHdr;
+    *outWorldMat = &s_objLast[i].mat;
+    return 1;
+}
+
 typedef struct
 {
     float o[3];      /* shot origin, Q8 world */
