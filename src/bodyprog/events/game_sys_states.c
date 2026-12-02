@@ -521,15 +521,28 @@ void SysState_Gameplay_Update(void) // 0x80038BD4
         return;
     }
 
+#ifdef SH_PC_PORT
+    /* A lit room has no flashlight flag of its own; pc_match.c gives it one. */
+    if (g_Controller0->clickedBtnFlags & g_GameWorkPtr->config.controllerConfig.light &&
+        (g_SysWork.field_2388.field_154.effectsInfo_0.field_0.s_field_0.field_0 & (1 << 1) ||
+         g_SysWork.field_2388.isFlashlightUnavailable_16))
+    {
+        extern int  Pc_Match_OnLightButton(void);
+        extern int  Pc_LitRoom_FlashlightAllowed(void);
+        extern void Pc_LitRoom_NoteFlashlight(void);
+        if (!Pc_Match_OnLightButton() && Pc_LitRoom_FlashlightAllowed())
+        {
+            Game_FlashlightToggle();
+            Pc_LitRoom_NoteFlashlight();
+        }
+    }
+#else
     if (g_Controller0->clickedBtnFlags & g_GameWorkPtr->config.controllerConfig.light &&
         g_SysWork.field_2388.field_154.effectsInfo_0.field_0.s_field_0.field_0 & (1 << 1))
     {
-#ifdef SH_PC_PORT
-        extern int Pc_Match_OnLightButton(void);
-        if (!Pc_Match_OnLightButton())
-#endif
         Game_FlashlightToggle();
     }
+#endif
 
 #ifdef SH_PC_PORT
     /* Randomizer: the Map button opens the settings panel on a quick TAP and the
