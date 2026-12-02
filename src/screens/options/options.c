@@ -157,13 +157,15 @@ extern int g_PcPresentScale;
 s32 g_PcOptionsMenu_SelectedEntry     = 0;
 s32 g_PcOptionsMenu_PrevSelectedEntry = 0;
 static s32 g_PcOptionsMenu_Page       = 0; /* 0 = Graphics, 1 = System, 2 = Controls, 3 = Camera, 4 = HUD */
+/* PCOPT_X, the second page of the advanced set; the simple set has none. */
+#define PCOPT_X_PAGES (g_PcConfig.simpleMode ? 0 : 1)
 #if defined(SH_IOS) || defined(__ANDROID__)
 /* Two more pages on a phone. Every page there is at its 11-row ceiling (a
  * twelfth row runs Back off the screen), so a new row needs a page to push
  * the overflow onto: PCOPT_M after HUD, then PCOPT_P. */
-#define PCOPT_PAGE_COUNT 7
+#define PCOPT_PAGE_COUNT (7 + PCOPT_X_PAGES)
 #else
-#define PCOPT_PAGE_COUNT 5
+#define PCOPT_PAGE_COUNT (5 + PCOPT_X_PAGES)
 #endif
 
 /* Mouse hover moves the selection WITHOUT resetting g_Options_SelectionHighlightTimer:
@@ -192,7 +194,7 @@ int Pc_ExitToMenuRowActive(void)
 }
 
 
-enum { PCK_INT, PCK_RES, PCK_FILTER, PCK_WINMODE, PCK_VSYNC, PCK_SLIDER, PCK_MAP, PCK_FLMODE, PCK_PAD, PCK_DITHER, PCK_PRESET, PCK_SDITHER, PCK_NEXT, PCK_PREV, PCK_BACK, PCK_RESET, PCK_STORAGE, PCK_RALOGIN, PCK_TOTITLE, PCK_QOLMODS, PCK_CHARA };
+enum { PCK_INT, PCK_RES, PCK_FILTER, PCK_WINMODE, PCK_VSYNC, PCK_SLIDER, PCK_MAP, PCK_FLMODE, PCK_PAD, PCK_DITHER, PCK_PRESET, PCK_SDITHER, PCK_CFGMODE, PCK_NEXT, PCK_PREV, PCK_BACK, PCK_RESET, PCK_STORAGE, PCK_RALOGIN, PCK_TOTITLE, PCK_QOLMODS, PCK_CHARA };
 
 #if defined(SH_IOS) || defined(__ANDROID__)
 /* Return to the title, armed by one confirm and done by a second.
@@ -255,6 +257,7 @@ static const int VAL_VSYNC[] = { 0, 1 };
 static const int VAL_FILT[]  = { 0, 1, 2, 3, 4, 5, 6 };
 static const int VAL_ONOFF[] = { 0, 1 };
 static const int VAL_AA[]    = { 0, 2, 4, 8 };
+static const int VAL_HIRES[] = { 0, 1, 2 };
 static const int VAL_POST[]  = { 0, 1, 2, 3, 4, 5, 6, 7, 8 };
 static const int VAL_TONE[]  = { 0, 1, 2, 3 };
 /* widescreen_mode: 1 fills the screen, 0 is 4:3 with bars at the sides. */
@@ -280,6 +283,8 @@ static const char* const LBL_FILT[]  = { "Off", "Bilinear", "Trilinear",
                                          "Aniso_2x", "Aniso_4x", "Aniso_8x", "Aniso_16x" };
 static const char* const LBL_ONOFF[] = { "Off", "On" };
 static const char* const LBL_AA[]    = { "Off", "2x", "4x", "8x" };
+/* Before or after the texture packs; the quick menu spells them out. */
+static const char* const LBL_HIRES[] = { "Off", "Before_Pack", "After_Pack" };
 static const char* const LBL_POST[]  = { "Off", "CRT", "Scanlines", "Vignette", "Color_Grade", "Film_Grain", "Sharpen", "PSX_Retro", "Cinematic" };
 static const char* const LBL_TONE[]  = { "Off", "Reinhard", "ACES", "Filmic" };
 static const char* const LBL_ASPECT[] = { "Match_Screen", "4:3" };
@@ -308,6 +313,9 @@ static const int RES_H[] = { 480,  720,  768,  900, 1080, 1440, 2160 };
 #define PC_RES_COUNT ((int)(sizeof(RES_W) / sizeof(RES_W[0])))
 
 static const s_PcOpt PCOPT_G[] = {
+    /* Simple or advanced: which rows these pages show. First on the first
+     * page of both sets, so the row under the cursor is the same after. */
+    { "Config_Mode",    NULL,                           NULL,                   NULL,      0, NULL,      NULL,                          1, PCK_CFGMODE },
     /* Neither row means anything on a phone, and Resolution actively breaks it:
      * the drawable is the panel's, published back into the config at startup
      * (see GR_InitialiseGLContext), so picking a number here only desynchronises
@@ -324,7 +332,7 @@ static const s_PcOpt PCOPT_G[] = {
     { "Dithering",      NULL,                           "dithering",            NULL,      0, NULL,      NULL,                          1, PCK_DITHER },
     { "PGXP",           &g_PcConfig.usePgxp,            "use_pgxp",             VAL_ONOFF, 2, LBL_ONOFF, &g_PsxUsePgxp,                 1, PCK_INT    },
     { "Post_Process",   &g_PcConfig.postProcess,        "post_process",         VAL_POST,  9, LBL_POST,  &g_cfg_postProcess,            1, PCK_INT    },
-    { "Tone_Mapping",   &g_PcConfig.tonemap,            "tonemap",              VAL_TONE,  4, LBL_TONE,  &g_cfg_tonemap,                1, PCK_INT    },
+    /* Tone_Mapping is on the next page, for the Config_Mode row's room. */
     /* New-Game start map. Moved here from the Camera page, which had run to 12
      * rows (the practical maximum) while this page had room to spare. */
 #if !defined(__ANDROID__) && !defined(SH_IOS)
@@ -359,6 +367,25 @@ static const s_PcOpt PCOPT_G[] = {
     { "Back",           NULL,                           NULL,                   NULL,      0, NULL,      NULL,                          0, PCK_BACK   },
 };
 
+/* Page 2 (advanced only): the graphics rows the first page has no room for,
+ * and Disable_Culling from the page after, which stood at one row too many.
+ * Eleven rows is what a page holds. */
+static const s_PcOpt PCOPT_X[] = {
+    { "Tone_Mapping",      &g_PcConfig.tonemap,           "tonemap",                VAL_TONE,  4, LBL_TONE,  &g_cfg_tonemap, 1, PCK_INT },
+    /* Not offered on a phone, as before the row moved here. */
+#if !defined(__ANDROID__) && !defined(SH_IOS)
+    { "Disable_Culling",   &g_PcConfig.disableCulling,    "disable_culling",        VAL_ONOFF, 2, LBL_ONOFF, NULL, 1, PCK_INT },
+#endif
+    /* The text font drawn from gamedata/font (font_region.c); off shows the
+     * disc's own letters. */
+    { "HD_Font",           &g_PcConfig.hdFont,            "hd_font",                VAL_ONOFF, 2, LBL_ONOFF, NULL, 1, PCK_INT },
+    /* The port's own textures and material maps (gamedata/hires.dat). */
+    { "HiRes_Textures",    &g_PcConfig.builtinHires,      "builtin_hires",          VAL_HIRES, 3, LBL_HIRES, NULL, 1, PCK_INT },
+    { "Prev_Page",         NULL,                          NULL,                     NULL,      0, NULL,      NULL, 0, PCK_PREV },
+    { "Next_Page",         NULL,                          NULL,                     NULL,      0, NULL,      NULL, 0, PCK_NEXT },
+    { "Back",              NULL,                          NULL,                     NULL,      0, NULL,      NULL, 0, PCK_BACK },
+};
+
 static const s_PcOpt PCOPT_S[] = {
     /* One row for the whole flashlight look: Classic (PSX per-vertex),
      * Classic_Shadows (per-pixel, PSX-calibrated + shadows), Modern (stylized
@@ -372,12 +399,6 @@ static const s_PcOpt PCOPT_S[] = {
      * draw_distance_pct buys, rather than just thinning the haze -- the two are
      * meant to be moved together, since either alone disappoints. */
     { "Fog_Strength",     NULL, "fog_strength",         NULL, 0, NULL, NULL, 1, PCK_SLIDER, &g_PcConfig.fogStrength,         &g_PsyX_FogStrength,         0.0f, 2.0f, 0.05f },
-    /* Preload_Chunks moved out: it needs a map reload to take effect and the
-     * launcher already exposes it. Disable_Culling takes the slot back -- it
-     * applies live, and it pairs with Fog_Strength above for seeing further. */
-#if !defined(__ANDROID__) && !defined(SH_IOS)
-    { "Disable_Culling",  &g_PcConfig.disableCulling, "disable_culling",  VAL_ONOFF, 2, LBL_ONOFF, NULL, 1, PCK_INT  },
-#endif
     { "FPS_Limit",        &g_PcConfig.fpsCap,         "fps_cap",          VAL_FPS,   5, LBL_FPS,   NULL, 1, PCK_INT  },
     { "FMV_Movie_Vol",    NULL, "fmv_volume",           NULL, 0, NULL, NULL, 1, PCK_SLIDER, &g_PcConfig.fmvVolume,           &g_PcFmvVolume,             0.0f, 1.0f, 0.05f },
     /* Rain and snow step once per rendered frame at 60, or on the original
@@ -626,6 +647,9 @@ static void PcMouse_InjectDir(int dir)
  * is a set of values for the graphics settings (PcConfig_SimplePresetApply);
  * the label reads Custom when they match none. */
 static const s_PcOpt PCOPT_SG[] = {
+    /* Simple or advanced: which rows these pages show. First on the first
+     * page of both sets, so the row under the cursor is the same after. */
+    { "Config_Mode",    NULL,                           NULL,                   NULL,      0, NULL,      NULL,                          1, PCK_CFGMODE },
     { "Quality",        NULL, NULL, NULL, 0, NULL, NULL, 1, PCK_PRESET  },
 #if defined(__ANDROID__) || defined(SH_IOS)
     { "Aspect_Ratio",      &g_PcConfig.widescreenMode,    "widescreen_mode",     VAL_ASPECT, 2, LBL_ASPECT, &g_PcWidescreenMode, 1, PCK_INT },
@@ -644,6 +668,12 @@ const s_PcOpt* PcOpt_PageByIndex(int page, int* count)
 {
     if (page == 0 && g_PcConfig.simpleMode) { *count = (int)(sizeof(PCOPT_SG) / sizeof(PCOPT_SG[0])); return PCOPT_SG; }
     if (page == 0) { *count = (int)(sizeof(PCOPT_G) / sizeof(PCOPT_G[0])); return PCOPT_G; }
+    /* The numbers below are the simple set's; the advanced set has PCOPT_X before them. */
+    if (!g_PcConfig.simpleMode)
+    {
+        if (page == 1) { *count = (int)(sizeof(PCOPT_X) / sizeof(PCOPT_X[0])); return PCOPT_X; }
+        page--;
+    }
     if (page == 1) { *count = (int)(sizeof(PCOPT_S) / sizeof(PCOPT_S[0])); return PCOPT_S; }
     if (page == 2) { *count = (int)(sizeof(PCOPT_C) / sizeof(PCOPT_C[0])); return PCOPT_C; }
     if (page == 3) { *count = (int)(sizeof(PCOPT_T) / sizeof(PCOPT_T[0])); return PCOPT_T; }
@@ -876,6 +906,9 @@ static const char* PcOpt_ValueLabel(const s_PcOpt* e, char* buf, int bufsz)
     if (e->kind == PCK_SDITHER) {
         return g_PcConfig.dithering ? "On" : "Off";
     }
+    if (e->kind == PCK_CFGMODE) {
+        return g_PcConfig.simpleMode ? "Simple" : "Advanced";
+    }
     if (e->kind == PCK_DITHER) {
         return PcOpt_DitherLabel(PcOpt_DitherCurrent(), buf, bufsz);
     }
@@ -1009,7 +1042,21 @@ static void PcOpt_SliderDragCommit(const s_PcOpt* e)
     PcOpt_PgxpFogCheck(e);
 }
 
+static void PcOpt_AdjustRow(const s_PcOpt* e, int dir);
+
 static void PcOpt_Adjust(const s_PcOpt* e, int dir)
+{
+    extern void Font_DefaultFaceRefresh(int force);
+    extern void PcBuiltinHires_ModeRefresh(void);
+
+    PcOpt_AdjustRow(e, dir);
+    /* The built-in font follows the HD Font row, the preset and the render
+     * size; this is a no-op unless one of them just turned it on or off. */
+    Font_DefaultFaceRefresh(0);
+    PcBuiltinHires_ModeRefresh();
+}
+
+static void PcOpt_AdjustRow(const s_PcOpt* e, int dir)
 {
     char buf[24];
     char vbuf[24];
@@ -1083,6 +1130,11 @@ static void PcOpt_Adjust(const s_PcOpt* e, int dir)
     }
     if (e->kind == PCK_SDITHER) {
         PcOpt_SimpleDitherToggle();
+        return;
+    }
+    if (e->kind == PCK_CFGMODE) {
+        g_PcConfig.simpleMode = !g_PcConfig.simpleMode;
+        PcConfig_SaveKeyValue("simple_mode", g_PcConfig.simpleMode ? "1" : "0");
         return;
     }
     if (e->kind == PCK_DITHER) {
@@ -1214,6 +1266,10 @@ static void PcOpt_PresetStep(int dir)
         next = (cur + (dir > 0 ? 1 : -1) + PC_SIMPLE_COUNT) % PC_SIMPLE_COUNT;
 
     PcConfig_SimplePresetApply(next);
+    {
+        extern void Pc_Rt_ApplyConfig(void);
+        Pc_Rt_ApplyConfig();
+    }
     PcOpt_FilterApply(g_PcConfig.textureFilter);
     g_PsxUsePgxp         = g_PcConfig.usePgxp;
     g_PsyX_ShadowMapSize = g_PcConfig.shadowMapSize;

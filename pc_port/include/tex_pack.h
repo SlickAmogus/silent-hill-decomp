@@ -64,6 +64,12 @@ int  TexPack_BuildCanvasThreaded(const unsigned char* pixels, int w16, int h,
                                  unsigned long long srcHash, unsigned long long fullPalHash,
                                  int fullPalMax, TpBuildResult* out);
 
+/* 1 when a pack entry for this upload replaces any texel of the rectangle
+ * (native texels, inclusive). Game thread only. */
+int TexPack_CoversRect(const unsigned char* pixels, int w16, int h,
+                       const unsigned short* clut, int clutCount, int bpp,
+                       int x0, int y0, int x1, int y1);
+
 /* Compose a replacement image for one TIM upload.
  *   pixels     raw PSX pixel block (w16*h halfwords, row-major)
  *   w16, h     upload size in VRAM halfwords

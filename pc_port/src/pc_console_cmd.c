@@ -568,6 +568,11 @@ static const char* const HELP_LINES[] = {
     " infammo [0|1]  fire without spending ammo (no reloads)",
     " notarget [0|1]  enemies ignore Harry",
     " freecam [0|1]  free camera (mouse look, WASD, Space/C)",
+    " texturetool    free camera + pointer: click a texture, then U/I/O/P/L",
+    " rtreflections [0|1]  ray-traced reflections (rtmaterials)",
+    " rtao [0|1 | strength rays radius]  ray-traced ambient occlusion",
+    " rthalf [0|1]         ray tracing at half size (faster)",
+    " rtx [0|1]            all ray tracing off / on, not saved (bind a key to it)",
     " collvis [0|1]  collision visualizer panel",
     " fastforward [0|1] / ff   speed the game up",
     " wireframe [0|1] / notex [0|1]   render debug",
@@ -1844,6 +1849,32 @@ void Pc_ConsoleExec(const char* line)
         Pc_FreeCam_Set(on);
         cprintf("free camera %s%s", g_DebugCamEnabled ? "ON" : "OFF",
                 g_DebugCamEnabled ? " - mouse look, WASD, Space/C, Shift fast" : "");
+    } else if (strcmp(cmd, "TEXTURETOOL") == 0 || strcmp(cmd, "LOCATIONMARKER") == 0) {
+        /* Free camera with a mouse pointer; a left click selects the texture
+         * of the surface under it. The old name still works. */
+        extern int  g_PcLocationMarker;
+        extern void Pc_LocMarker_Set(int on);
+        Pc_LocMarker_Set((arg[0] == '1') ? 1 : (arg[0] == '0') ? 0 : !g_PcLocationMarker);
+        cprintf("texture tool %s%s", g_PcLocationMarker ? "ON" : "OFF",
+                g_PcLocationMarker ? " - close the console, left click selects, hold right mouse to look" : "");
+    } else if (strcmp(cmd, "RTREFLECTIONS") == 0) {
+        extern int g_PsyX_UseRtReflections;
+        extern const char* GR_RtShadowStatus(void);
+        extern int Pc_Rt_MaterialCount(void);
+        if (arg[0]) {
+            g_PcConfig.rtReflections = g_PsyX_UseRtReflections = atoi(arg) ? 1 : 0;
+            PcConfig_SaveKeyValue("rt_reflections", g_PsyX_UseRtReflections ? "1" : "0");
+        }
+        cprintf("ray-traced reflections: %s (%s); %d materials in rt_materials.txt",
+                g_PsyX_UseRtReflections ? "on" : "off", GR_RtShadowStatus(), Pc_Rt_MaterialCount());
+    } else if (strcmp(cmd, "RTMATERIALS") == 0) {
+        /* Re-read gamedata/rt_materials.txt without restarting. */
+        extern void Pc_Rt_MaterialsLoad(void);
+        extern int  Pc_Rt_MaterialCount(void);
+        extern void Pc_Rt_LogTextures(void);
+        Pc_Rt_MaterialsLoad();
+        Pc_Rt_LogTextures();
+        cprintf("reflective materials reloaded: %d (this map's textures are listed in the log)", Pc_Rt_MaterialCount());
     } else if (strcmp(cmd, "COLLVIS") == 0) {
         extern int g_CollVisEnabled;
         g_CollVisEnabled = (arg[0] == '1') ? 1 : (arg[0] == '0') ? 0 : !g_CollVisEnabled;
@@ -2083,6 +2114,147 @@ void Pc_ConsoleExec(const char* line)
         if (arg[0]) g_PsyX_ShadowMapSize = atoi(arg);
         cprintf("flashlight shadow map: %dx%d (256..8192; default 1024)",
                 g_PsyX_ShadowMapSize, g_PsyX_ShadowMapSize);
+    } else if (strcmp(cmd, "RTSHADOWS") == 0) {
+        /* Ray-traced flashlight shadows. The tracer starts on the first frame
+         * that wants it, so the status line may still read "not started". */
+        extern int g_PsyX_UseRtShadows;
+        extern const char* GR_RtShadowStatus(void);
+        if (arg[0]) {
+            g_PcConfig.rtShadows = g_PsyX_UseRtShadows = atoi(arg) ? 1 : 0;
+            PcConfig_SaveKeyValue("rt_shadows", g_PsyX_UseRtShadows ? "1" : "0");
+        }
+        cprintf("ray-traced shadows: %s (%s); needs a flashlight mode with shadows",
+                g_PsyX_UseRtShadows ? "on" : "off", GR_RtShadowStatus());
+    } else if (strcmp(cmd, "RTAO") == 0) {
+        /* Ray-traced ambient occlusion: "rtao 0|1", or "rtao <strength 0..1> [rays 1..16] [radius]". */
+        extern void        Pc_Rt_ApplyConfig(void);
+        extern const char* GR_RtShadowStatus(void);
+        if (arg[0]) {
+            float strength = -1.0f, radius = -1.0f;
+            int   rays = -1;
+            char  b[16];
+            int   n = sscanf(arg, "%f %d %f", &strength, &rays, &radius);
+            if (n >= 1 && (strcmp(arg, "0") == 0 || strcmp(arg, "1") == 0)) {
+                g_PcConfig.rtAo = atoi(arg);
+            } else if (n >= 1) {
+                g_PcConfig.rtAo         = 1;
+                g_PcConfig.rtAoStrength = (strength < 0.0f) ? 0.0f : ((strength > 1.0f) ? 1.0f : strength);
+                snprintf(b, sizeof(b), "%.2f", g_PcConfig.rtAoStrength);
+                PcConfig_SaveKeyValue("rt_ao_strength", b);
+                if (n >= 2) {
+                    g_PcConfig.rtAoSamples = (rays < 1) ? 1 : ((rays > 16) ? 16 : rays);
+                    snprintf(b, sizeof(b), "%d", g_PcConfig.rtAoSamples);
+                    PcConfig_SaveKeyValue("rt_ao_samples", b);
+                }
+                if (n >= 3) {
+                    g_PcConfig.rtAoRadius = (radius < 8.0f) ? 8.0f : ((radius > 2000.0f) ? 2000.0f : radius);
+                    snprintf(b, sizeof(b), "%.0f", g_PcConfig.rtAoRadius);
+                    PcConfig_SaveKeyValue("rt_ao_radius", b);
+                }
+            }
+            PcConfig_SaveKeyValue("rt_ao", g_PcConfig.rtAo ? "1" : "0");
+            Pc_Rt_ApplyConfig();
+        }
+        cprintf("ray-traced ambient occlusion: %s, strength %.2f, %d rays, radius %.0f (%s)",
+                g_PcConfig.rtAo ? "on" : "off", g_PcConfig.rtAoStrength, g_PcConfig.rtAoSamples, g_PcConfig.rtAoRadius,
+                GR_RtShadowStatus());
+    } else if (strcmp(cmd, "RTGI") == 0) {
+        /* Bounce light: "rtgi 0|1", "rtgi <strength 0..10> [rays 1..8]", or
+         * "rtgi +" / "rtgi -" to step the strength by 0.5 (bindable). */
+        extern void        Pc_Rt_ApplyConfig(void);
+        extern const char* GR_RtShadowStatus(void);
+        if ((arg[0] == '+' || arg[0] == '-') && arg[1] == '\0') {
+            char  b[16];
+            float v = g_PcConfig.rtGiStrength + ((arg[0] == '+') ? 0.5f : -0.5f);
+            g_PcConfig.rtGi         = 1;
+            g_PcConfig.rtGiStrength = (v < 0.0f) ? 0.0f : ((v > 10.0f) ? 10.0f : v);
+            snprintf(b, sizeof(b), "%.2f", g_PcConfig.rtGiStrength);
+            PcConfig_SaveKeyValue("rt_gi_strength", b);
+            PcConfig_SaveKeyValue("rt_gi", "1");
+            Pc_Rt_ApplyConfig();
+        } else if (arg[0]) {
+            float strength = -1.0f;
+            int   rays = -1;
+            char  b[16];
+            int   n = sscanf(arg, "%f %d", &strength, &rays);
+            if (n >= 1 && (strcmp(arg, "0") == 0 || strcmp(arg, "1") == 0)) {
+                g_PcConfig.rtGi = atoi(arg);
+            } else if (n >= 1) {
+                g_PcConfig.rtGi         = 1;
+                g_PcConfig.rtGiStrength = (strength < 0.0f) ? 0.0f : ((strength > 10.0f) ? 10.0f : strength);
+                snprintf(b, sizeof(b), "%.2f", g_PcConfig.rtGiStrength);
+                PcConfig_SaveKeyValue("rt_gi_strength", b);
+                if (n >= 2) {
+                    g_PcConfig.rtGiSamples = (rays < 1) ? 1 : ((rays > 8) ? 8 : rays);
+                    snprintf(b, sizeof(b), "%d", g_PcConfig.rtGiSamples);
+                    PcConfig_SaveKeyValue("rt_gi_samples", b);
+                }
+            }
+            PcConfig_SaveKeyValue("rt_gi", g_PcConfig.rtGi ? "1" : "0");
+            Pc_Rt_ApplyConfig();
+        }
+        cprintf("ray-traced bounce light: %s, strength %.2f, %d rays (%s); needs the flashlight or the match lit",
+                g_PcConfig.rtGi ? "on" : "off", g_PcConfig.rtGiStrength, g_PcConfig.rtGiSamples, GR_RtShadowStatus());
+    } else if (strcmp(cmd, "RTDENOISE") == 0) {
+        /* Blending ray-traced shadows and occlusion over frames: "rtdenoise 0|1". */
+        extern void        Pc_Rt_ApplyConfig(void);
+        if (arg[0]) {
+            g_PcConfig.rtDenoise = atoi(arg) ? 1 : 0;
+            PcConfig_SaveKeyValue("rt_denoise", g_PcConfig.rtDenoise ? "1" : "0");
+            Pc_Rt_ApplyConfig();
+        }
+        cprintf("ray tracing frame blending: %s", g_PcConfig.rtDenoise ? "on" : "off");
+    } else if (strcmp(cmd, "RTX") == 0) {
+        /* All ray tracing off and back on, for a before-and-after: "rtx"
+         * flips it, "rtx 0" / "rtx 1". Nothing is saved: on is what the
+         * config says, or RTX Ultra's ray tracing where it has none. Bindable
+         * ("bind F7 RTX"). */
+        extern int  g_PsyX_UseRtShadows, g_PsyX_UseRtReflections, g_PsyX_UseRtAo;
+        extern int  g_PsyX_RtShadowSamples, g_PsyX_RtAoSamples, g_PsyX_RtScaleDiv;
+        extern void Pc_Rt_ApplyConfig(void);
+        const int   now = g_PsyX_UseRtShadows || g_PsyX_UseRtReflections || g_PsyX_UseRtAo;
+        const int   on  = arg[0] ? (atoi(arg) != 0) : !now;
+        if (!on) {
+            g_PsyX_UseRtShadows = g_PsyX_UseRtReflections = g_PsyX_UseRtAo = 0;
+        } else {
+            Pc_Rt_ApplyConfig();
+            if (!g_PcConfig.rtShadows && !g_PcConfig.rtReflections && !g_PcConfig.rtAo) {
+                g_PsyX_UseRtShadows = g_PsyX_UseRtReflections = g_PsyX_UseRtAo = 1;
+                g_PsyX_RtShadowSamples = 8;
+                g_PsyX_RtAoSamples     = 8;
+                g_PsyX_RtScaleDiv      = 1;
+            }
+        }
+        cprintf("ray tracing %s (shadows %d, reflections %d, ambient occlusion %d)", on ? "ON" : "OFF",
+                g_PsyX_UseRtShadows, g_PsyX_UseRtReflections, g_PsyX_UseRtAo);
+    } else if (strcmp(cmd, "RTHALF") == 0) {
+        extern void Pc_Rt_ApplyConfig(void);
+        if (arg[0]) {
+            g_PcConfig.rtHalfRes = atoi(arg) ? 1 : 0;
+            PcConfig_SaveKeyValue("rt_half_resolution", g_PcConfig.rtHalfRes ? "1" : "0");
+            Pc_Rt_ApplyConfig();
+        }
+        cprintf("ray tracing at half size: %s", g_PcConfig.rtHalfRes ? "on" : "off");
+    } else if (strcmp(cmd, "RTSAMPLES") == 0) {
+        extern int g_PsyX_RtShadowSamples;
+        if (arg[0]) {
+            char b[16];
+            int v = atoi(arg);
+            g_PcConfig.rtShadowSamples = g_PsyX_RtShadowSamples = (v < 1) ? 1 : ((v > 16) ? 16 : v);
+            snprintf(b, sizeof(b), "%d", g_PsyX_RtShadowSamples);
+            PcConfig_SaveKeyValue("rt_shadow_samples", b);
+        }
+        cprintf("shadow rays per pixel: %d (1..16; default 4)", g_PsyX_RtShadowSamples);
+    } else if (strcmp(cmd, "RTSOFT") == 0) {
+        extern float g_PsyX_RtShadowSoftness;
+        if (arg[0]) {
+            char b[24];
+            float v = (float)atof(arg);
+            g_PcConfig.rtShadowSoftness = g_PsyX_RtShadowSoftness = (v < 0.0f) ? 0.0f : ((v > 200.0f) ? 200.0f : v);
+            snprintf(b, sizeof(b), "%.2f", g_PsyX_RtShadowSoftness);
+            PcConfig_SaveKeyValue("rt_shadow_softness", b);
+        }
+        cprintf("ray-traced shadow softness: %.2f (lens radius; 0 = hard; default 10)", g_PsyX_RtShadowSoftness);
     } else if (strcmp(cmd, "CUTSHIFT") == 0) {
         extern float g_PsxCutsceneVShift;
         if (arg[0]) g_PsxCutsceneVShift = (float)atof(arg);

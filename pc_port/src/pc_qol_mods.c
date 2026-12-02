@@ -2117,7 +2117,7 @@ void Pc_QolMods_Draw(void)
     {
         case QM_PROMPT:
             qm_draw_paragraph("Would you like to install the Essential QoL Mods? These free community mods add "
-                              "HD fonts, HD maps, HD examination images and more.",
+                              "HD maps, HD examination images and more.",
                               px, panelL + pad, bodyT, panelW - 2.0f * pad, lineH, 0.92f, 0.92f, 0.95f);
             break;
         case QM_NOTICE:

@@ -1458,6 +1458,13 @@ static void Pc_FreeCam_Input(void)
     if (g_PcFreeCamSpeedMul > 0.99f && g_PcFreeCamSpeedMul < 1.01f) g_PcFreeCamSpeedMul = 1.0f;
 
     SDL_GetRelativeMouseState(&mdx, &mdy);
+    {
+        /* The location marker leaves the pointer free for clicking; the look
+         * is on the right mouse button there. */
+        extern int Pc_LocMarker_WantsCursor(void);
+        if (Pc_LocMarker_WantsCursor())
+            mdx = mdy = 0;
+    }
     dYaw   = (float)mdx * FC_MOUSE_YAW * ms;
     /* AngleX positive = looking down; mouse up (mdy < 0) looks up. */
     dPitch = (float)mdy * FC_MOUSE_PITCH * ms * (g_PcConfig.invertMouseY ? -1.0f : 1.0f);
@@ -1853,7 +1860,8 @@ void DebugCamera_Update(void)
     {
         static int prevL = 0;
         int curL = g_sdlKeyboardState[SDL_SCANCODE_L];
-        if (curL && !prevL) {
+        extern int g_PcLocationMarker; /* the texture tool logs with L */
+        if (curL && !prevL && !g_PcLocationMarker) {
             if (g_PcFpsCam && !g_DebugCamEnabled) {
                 SH_DBG_ECHO("[FPSCAM] g_PcFpsOffset = { %d, %d, %d }  (baseline; paste to bake)",
                             (int)g_PcFpsOffset.vx, (int)g_PcFpsOffset.vy, (int)g_PcFpsOffset.vz);
@@ -2875,6 +2883,12 @@ void MainLoop(void) // 0x80032EE0
         {
             extern int g_PsyX_ShadowsAllowed;
             g_PsyX_ShadowsAllowed = g_PcWorldDrawnThisFrame;
+        }
+        {
+            extern void Pc_Rt_FrameUpdate(void);
+            extern void Pc_LocMarker_Frame(void);
+            Pc_Rt_FrameUpdate();
+            Pc_LocMarker_Frame();
         }
 
         /* Release the freeze-frame the instant the world item-pickup ends

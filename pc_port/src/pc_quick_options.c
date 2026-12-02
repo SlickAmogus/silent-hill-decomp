@@ -95,7 +95,7 @@ extern const char* const PC_PGXP_FOG_MSG;
 
 #define QO_X_QUICK_WEAPONS 1000
 #define QO_GARBAGE  48
-#define QO_MAX_ROWS 28
+#define QO_MAX_ROWS 30
 /* CONTROLS is appended last, so every existing section index -- and the "Next
  * page (X)" label baked into each table -- stays where it was. Its rows differ
  * by platform (s_page5 / s_pageControls). */
@@ -203,6 +203,8 @@ static const QoRowDef s_page0[] = {
     { ROW_EXTRA, NULL, QO_X_HEROLIGHTFL,    "Hero Light with Flashlight" },
     { ROW_EXTRA, NULL, QO_X_FACEANIM,       "Character Face Animation (WIP)" },
     { ROW_OPT,   "bullet_decals",        0, NULL },
+    { ROW_OPT,   "hd_font",              0, NULL },
+    { ROW_OPT,   "builtin_hires",        0, "Load included HiRes textures" },
 #if defined(QO_MOBILE)
     /* Frame cap, beside Weather_Rate for the same reason the Options menu puts
      * them together: both decide how fast the world ticks. */
@@ -1841,8 +1843,14 @@ static void qo_row_value(const QoRowDef* r, char* out, int n)
     if (r->kind == ROW_OPT)
     {
         const void* h = PcOpt_QuickFind(r->key);
-        const char* v = h ? Pc_LangQuickMenu(PcOpt_QuickLabel(h, buf, (int)sizeof(buf))) : "?";
+        const char* v = h ? PcOpt_QuickLabel(h, buf, (int)sizeof(buf)) : "?";
         int i;
+        if (strcmp(v, "Before_Pack") == 0)
+            v = Pc_LangQuick("Before Tex. Pack");
+        else if (strcmp(v, "After_Pack") == 0)
+            v = Pc_LangQuick("After Tex. Pack");
+        else if (h)
+            v = Pc_LangQuickMenu(v);
         for (i = 0; i < n - 1 && v[i]; i++)
             out[i] = (v[i] == '_') ? ' ' : v[i];
         out[i] = 0;
@@ -1919,6 +1927,14 @@ void Pc_QuickOptions_Close(void)
      * close it. Whatever closes the menu closes it too. */
     Pc_BindPanel_Close();
     Pc_CharaSelect_Close();
+    {
+        /* A preset or Config Mode change made here can turn the built-in
+         * font on or off. */
+        extern void Font_DefaultFaceRefresh(int force);
+        extern void PcBuiltinHires_ModeRefresh(void);
+        Font_DefaultFaceRefresh(0);
+        PcBuiltinHires_ModeRefresh();
+    }
 #if defined(QO_MOBILE)
     /* Same for the fog row's PGXP question, which only this Update answers. */
     if (Pc_ConfirmDialog_IsOpen())

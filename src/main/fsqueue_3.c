@@ -655,6 +655,30 @@ int Pc_LooseImageOverridePath(s32 fileIdx, char* out, size_t outSize)
     return Loose_ResolveWhole(base, out, outSize);
 }
 
+int g_PcTextureToolUsed = 0;
+
+/* The disc folder a TIM lives in ("BG"), by its name, for the texture tool's
+ * saved files to mirror the disc. */
+int Pc_LooseFolderForName(const char* timName, char* outFolder, size_t outFolderSize)
+{
+    s32 i;
+
+    for (i = 0; i < FS_FILE_COUNT; i++)
+    {
+        char name[32];
+
+        Fs_GetFileInfoName(name, &g_FileTable[i]);
+        if (strcmp(name, timName) == 0)
+        {
+            char base[160];
+
+            Loose_BasePathForFile(&g_FileTable[i], 0, base, sizeof(base), outFolder, outFolderSize, name, sizeof(name));
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* The queue's own whole-file read (64MB cap, failures logged), for the same
  * outside-the-queue consumers. Caller frees. */
 unsigned char* Pc_LooseSlurp(const char* path, long* outSize)
@@ -1384,6 +1408,28 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
                                              (int)pixelRect.w;
         int nativeH = (int)pixelRect.h;
         const char* loosePath = HiresPending_PopPath(entry);
+        /* Piece replacements: a folder named after the TIM, beside it. */
+        {
+            extern void HiresOverride_PoolSlotSetPieces(int slotId, const char* dir);
+            char        pieceDir[176], pieceFolder[16], pieceName[32];
+            char*       dot;
+
+            /* Asked with loose files off too: the port's own pieces live
+             * under the same names. */
+            if (FSQ_INFO_VALID(entry->info))
+            {
+                Loose_BasePathForFile(entry->info, 0, pieceDir, sizeof(pieceDir), pieceFolder, sizeof(pieceFolder),
+                                      pieceName, sizeof(pieceName));
+                dot = strrchr(pieceDir, '.');
+                if (dot != NULL && strchr(dot, '/') == NULL)
+                    *dot = '\0';
+                HiresOverride_PoolSlotSetPieces(slotId, pieceDir);
+            }
+            else
+            {
+                HiresOverride_PoolSlotSetPieces(slotId, NULL);
+            }
+        }
         int registered = 0;
         /* Ownership is enforced inside HiresPending_PopPath now (file-keyed +
          * name-checked), so every pop site is covered, not just this one. */
@@ -1410,8 +1456,10 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
                     if (lbuf != NULL)
                     {
                         SH_DBG("[POOLTEX] slot %d: loose replacement %s", slotId, whole);
+                        HiresOverride_PbrBegin(whole);
                         registered = HiresOverride_PoolSlotRegister(
                             slotId, lbuf, (unsigned int)lsz, nativeW, nativeH) == 0;
+                        HiresOverride_PbrEnd();
                         free(lbuf);
                     }
                     if (!registered)
@@ -1473,11 +1521,14 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
                             unsigned char* pbuf = PcFile_Slurp(pr, &psz);
                             if (pbuf != NULL)
                             {
-                                int ok = ddsRow
+                                int ok;
+                                HiresOverride_PbrBegin(pr);
+                                ok = ddsRow
                                     ? (HiresOverride_PoolSlotRegisterDdsKeyed(
                                            slotId, r, pbuf, (size_t)psz, nativeW, nativeH, 0) == 0)
                                     : (HiresOverride_PoolSlotLoosePngRow(
                                            slotId, r, pbuf, (unsigned int)psz, nativeW, nativeH) == 0);
+                                HiresOverride_PbrEnd();
                                 if (ok) looseRowsApplied++;
                                 free(pbuf);
                             }
@@ -1511,7 +1562,9 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
                  * tim.paddr and tim.caddr point INTO entry->externalData, which the
                  * queue hands to the next file it reads, so the retain COPIES both
                  * blocks rather than holding pointers. */
-                if (!looseRowsApplied && TexPack_HasEntries())
+                /* The texture tool shows and saves the disc art, so once it has
+                 * been opened the art is kept with no pack installed too. */
+                if (!looseRowsApplied && (TexPack_HasEntries() || g_PcTextureToolUsed))
                 {
                     int  clutW = (tim.caddr != NULL && tim.crect != NULL) ? (int)tim.crect->w : 0;
                     int  rows  = (haveClut && tim.crect != NULL) ? (int)clutRect.h : 1;
@@ -1542,6 +1595,7 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
     {
         const char* base = HiresPending_PopPath(entry);
         int         looseHires = 0;
+        int         packCovers = 0;
 
         /* This upload just rewrote VRAM: any rect-keyed override covering
          * those cells now shows the wrong image. A resumed post-load wrote no
@@ -1607,6 +1661,7 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
                             int  clutY = haveClut ? ((int)clutRect.y + r) : -1;
                             int  clutX = haveClut ? (int)clutRect.x : -1;
                             snprintf(label, sizeof(label), "loose row %d", r);
+                            HiresOverride_PbrBegin(pr);
                             if ((ddsRow
                                      ? HiresOverride_RegisterDdsKeyed(
                                            label, buf, (size_t)sz,
@@ -1619,6 +1674,7 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
                                            (int)pixelRect.w, (int)pixelRect.h,
                                            clutX, clutY, discBitDepth)) == 0)
                                 applied++;
+                            HiresOverride_PbrEnd();
                             free(buf);
                         }
                     }
@@ -1739,11 +1795,13 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
 
                         if (!relaid && !declined)
                         {
+                            HiresOverride_PbrBegin(whole);
                             looseHires = HiresOverride_RegisterLoosePngAllRows(
                                 whole, buf, (unsigned int)sz,
                                 (int)pixelRect.x, (int)pixelRect.y,
                                 (int)pixelRect.w, (int)pixelRect.h,
                                 cx, cy, rows, discBitDepth) == 0;
+                            HiresOverride_PbrEnd();
                         }
                         free(buf);
                     }
@@ -1794,6 +1852,9 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
             int r;
             u32 missMask = 0;
             s32 matched  = 0;
+
+            /* Until it returns unmatched below, a pack may still cover it. */
+            packCovers = 1;
 
             if (rows < 1) rows = 1;
             if (rows > 16) rows = 16;
@@ -1870,6 +1931,41 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
             }
 
             TexPack_ReportUncoveredRows(entry, -1, missMask, matched);
+            packCovers = (matched > 0);
+        }
+
+        /* The port's own drawn font, where nothing installed replaced the
+         * atlas and the atlas is the retail Latin one. */
+        if (!looseHires && !packCovers && discBitDepth > 0 &&
+            FSQ_INFO_VALID(entry->info) &&
+            (int)(entry->info - &g_FileTable[0]) == FILE_1ST_FONT16_TIM &&
+            !(Font_RussianLayoutActive() && !Font_HiresGridLive()) &&
+            Font_AtlasIsRetailLatin(tim.paddr, (int)pixelRect.w, (int)pixelRect.h))
+        {
+            int            fw = 0, fh = 0;
+            unsigned char* face = Font_DefaultFaceImage(&fw, &fh);
+
+            if (face != NULL)
+            {
+                unsigned char* fit = NULL;
+                unsigned char* use = face;
+                int            rw = fw, rh = fh;
+                int            units = (int)pixelRect.w;
+                int            uh    = (int)pixelRect.h;
+
+                if (Font_FitHiresAtlasToLayout(face, fw, fh, &fit, &rw, &rh, &units, &uh))
+                    use = fit;
+                Font_PatchPackGlyphsHires(use, rw, rh, Font_HiresAtlasScale(rw, rh));
+                HiresOverride_SetForceNearestUpload(1);
+                looseHires = HiresOverride_RegisterRGBAKeyed(
+                    "default font", use, rw, rh,
+                    (int)pixelRect.x, (int)pixelRect.y, units, uh,
+                    haveClut ? (int)clutRect.x : -1, haveClut ? (int)clutRect.y : -1,
+                    discBitDepth, 0) == 0;
+                HiresOverride_SetForceNearestUpload(0);
+                free(fit);
+                free(face);
+            }
         }
     }
 

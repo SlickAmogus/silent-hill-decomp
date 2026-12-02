@@ -269,6 +269,44 @@ void func_8003E740(void) // 0x8003E740
         poly->v2 = 63;
         poly->v3 = 63;
 
+#ifdef SH_PC_PORT
+        /* The quad is the hand's projection plus screen offsets, so its prim has
+         * no corners in space and a ray-traced mirror (the sewer water) cannot
+         * show it. The same quad in view space: the offsets are view units at
+         * depth temp_s6 under the identity matrix, scaled to the hand's depth. */
+        extern int GR_RtReflectionsEnabled(void);
+        if (GR_RtReflectionsEnabled())
+        {
+            extern void PsyX_RtAddGlowSprite(const float corners[4][3], const unsigned char uv[4][2],
+                                             unsigned short tpage, unsigned short clut, unsigned char rgb);
+            const s32      off[4][2] = { { sp40[0] - 51, sp40[2] - 51 }, { sp40[1] + 51, sp40[3] - 51 },
+                                         { -51 - sp40[1], 51 - sp40[3] }, { 51 - sp40[0], 51 - sp40[2] } };
+            float          ctr[3];
+            float          corners[4][3];
+            unsigned char  uv[4][2];
+            float          scale;
+            s32            k;
+
+            for (k = 0; k < 3; k++)
+            {
+                ctr[k] = ((float)sp18.m[k][0] * sp38.vx + (float)sp18.m[k][1] * sp38.vy + (float)sp18.m[k][2] * sp38.vz) /
+                         4096.0f + (float)sp18.t[k];
+            }
+            scale = ctr[2] / (float)temp_s6;
+            for (k = 0; k < 4; k++)
+            {
+                corners[k][0] = ctr[0] + (float)off[k][0] * scale;
+                corners[k][1] = ctr[1] + (float)off[k][1] * scale;
+                corners[k][2] = ctr[2];
+            }
+            uv[0][0] = poly->u0; uv[0][1] = poly->v0;
+            uv[1][0] = poly->u1; uv[1][1] = poly->v1;
+            uv[2][0] = poly->u2; uv[2][1] = poly->v2;
+            uv[3][0] = poly->u3; uv[3][1] = poly->v3;
+            PsyX_RtAddGlowSprite(corners, uv, poly->tpage, poly->clut, poly->r0);
+        }
+#endif
+
         AddPrim(&g_OrderingTable0[g_ActiveBufferIdx].org[var_s5], poly);
         GsOUT_PACKET_P = (PACKET*)poly + sizeof(POLY_FT4);
     }
@@ -504,7 +542,17 @@ void Gfx_FlashlightUpdate(void) // 0x8003F170
 
     ptr = &g_SysWork.field_2388;
 
+#ifdef SH_PC_PORT
+    extern void Pc_Match_Update(void);
+    extern int  Pc_Match_Lit(void);
+    extern int  Pc_Match_Burning(void);
+    extern void Pc_Match_Lighting(s_StructUnk3* out, const s_StructUnk3* flashlightOn);
+    Pc_Match_Update();
+    /* A lit match takes the flashlight's place in the room's lighting. */
+    if (g_SysWork.field_2388.isFlashlightOn_15 || Pc_Match_Burning())
+#else
     if (g_SysWork.field_2388.isFlashlightOn_15)
+#endif
     {
         g_SysWork.field_2388.flashlightIntensity += Q12_MULT_FLOAT_PRECISE(g_DeltaTime, 4.0f);
     }
@@ -540,6 +588,15 @@ void Gfx_FlashlightUpdate(void) // 0x8003F170
         }
     }
 
+#ifdef SH_PC_PORT
+    if (Pc_Match_Burning())
+    {
+        s_StructUnk3 match;
+        Pc_Match_Lighting(&match, &ptr->field_1C[1]);
+        func_8003F838(&ptr->field_154, &ptr->field_1C[0], &match, ptr->flashlightIntensity);
+    }
+    else
+#endif
     func_8003F838(&ptr->field_154, &ptr->field_1C[0], &ptr->field_1C[1], ptr->flashlightIntensity);
 
     ptr2 = &ptr->field_154;
