@@ -652,7 +652,12 @@ void func_8005E89C(void) // 0x8005E89C
         g_MapOverlayHdr.func_A8();
     }
 
+#ifdef SH_PC_PORT
+    extern int Pc_LitRoom_LightHeld(void);
+    if (g_SysWork.field_2388.isFlashlightUnavailable_16 && g_SysWork.sysState == 0 && !Pc_LitRoom_LightHeld())
+#else
     if (g_SysWork.field_2388.isFlashlightUnavailable_16 && g_SysWork.sysState == 0)
+#endif
     {
         Game_TurnFlashlightOff();
     }
