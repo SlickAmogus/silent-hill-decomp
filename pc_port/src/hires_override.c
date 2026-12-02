@@ -140,6 +140,9 @@ static void hires_delete_tex(GLuint* tex);
 #define PIECE_REF_SLOT(ref)       (((ref) >> 8) & 0xFFF)
 #define PIECE_REF_ROW(ref)        (((ref) >> 20) & 0xF)
 static unsigned char g_slotPieceSet[HIRES_POOL_SLOT_MAX];
+/* The slot draws a loose replacement of the player's (whole or by palette
+ * row): the port's own pieces stand aside for it, as they do for a piece. */
+static unsigned char g_slotLoose[HIRES_POOL_SLOT_MAX];
 extern int           g_PsxPoolPieceSetOut;
 static void bgr555_to_rgba(unsigned short cx, unsigned char* out);
 
@@ -3151,6 +3154,14 @@ static void piece_set_free(int idx)
     g_pieceSets[idx] = NULL;
 }
 
+/* Called after HiresOverride_PoolSlotSetPieces, which clears it, once the slot
+ * has taken a loose replacement. */
+void HiresOverride_PoolSlotSetLoose(int slotId)
+{
+    if (slotId >= 0 && slotId < HIRES_POOL_SLOT_MAX)
+        g_slotLoose[slotId] = 1;
+}
+
 /* dir: "gamedata/load/BG/HP1F012" (the TIM's path without its extension), or
  * NULL for a slot that takes no pieces. Called at every registration of the
  * slot, so a slot handed to another TIM drops the old set. */
@@ -3167,6 +3178,7 @@ void HiresOverride_PoolSlotSetPieces(int slotId, const char* dir)
         return;
     old = (int)g_slotPieceSet[slotId] - 1;
     g_slotPieceSet[slotId] = 0;
+    g_slotLoose[slotId]    = 0;
     if (dir != NULL)
     {
         for (i = 0; i < PIECE_SET_MAX; i++)
@@ -3293,7 +3305,7 @@ unsigned int HiresOverride_PieceLookup(int setIdx, int u0, int v0, int u1, int v
         {
             const int mode = PcBuiltinHires_Mode();
 
-            if (mode == PC_BUILTIN_HIRES_OFF)
+            if (mode == PC_BUILTIN_HIRES_OFF || g_slotLoose[slotId])
                 continue;
             if (mode == PC_BUILTIN_HIRES_BEFORE_PACK)
             {
