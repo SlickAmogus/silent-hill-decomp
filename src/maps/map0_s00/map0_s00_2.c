@@ -1433,6 +1433,10 @@ void Map_WorldObjectsUpdate(void) // 0x800DBF08
                 Sd_SfxStop(Sfx_Unk1361);
                 SD_Call(Sfx_Unk1358);
                 Savegame_EventFlagSet(EventFlag_188);
+#ifdef SH_PC_PORT
+                SH_DBG("[WHEELCHAIR] squeak started at player (%d, %d)",
+                       (int)(g_SysWork.playerWork.player.position.vx >> 12), (int)(g_SysWork.playerWork.player.position.vz >> 12));
+#endif
             }
 
             if (!Savegame_EventFlagGet(EventFlag_24))

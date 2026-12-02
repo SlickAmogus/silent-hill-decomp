@@ -749,3 +749,68 @@ pump_done:
                (g_burstFrames > 0) ? "burst" : "steady", budgetMs, g_srcBytes >> 10);
     }
 }
+
+/* ---- Texture tool (pc_locmarker.c) --------------------------------------- */
+
+/* 1 when an installed pack replaces part of this rectangle of the slot's
+ * texture as drawn through this palette row. 0 too for a slot whose disc art
+ * is not held (no pack installed, or a loose replacement took the slot). */
+int TexPackLazy_PackCoversRect(int slotId, int row, int x0, int y0, int x1, int y1)
+{
+    const LazySlot* s;
+
+    if (slotId < 0 || slotId >= HIRES_POOL_SLOT_MAX)
+        return 0;
+    s = &g_slots[slotId];
+    if (s->pixels == NULL || s->clut == NULL || row < 0 || row >= s->rows)
+        return 0;
+    return TexPack_CoversRect(s->pixels, s->w16, s->h, s->clut + (size_t)row * (size_t)s->clutW, s->clutW, s->bpp,
+                              x0, y0, x1, y1);
+}
+
+const char* TexPackLazy_SlotName(int slotId)
+{
+    if (slotId < 0 || slotId >= HIRES_POOL_SLOT_MAX || g_slots[slotId].pixels == NULL)
+        return "";
+    return g_slots[slotId].name;
+}
+
+/* One palette row of the slot's disc art as RGBA, for the caller to free. */
+unsigned char* TexPackLazy_NativeRowRGBA(int slotId, int row, int* outW, int* outH)
+{
+    const LazySlot*       s;
+    const unsigned short* pal;
+    unsigned char*        rgba;
+    int                   pixW, x, y;
+
+    if (slotId < 0 || slotId >= HIRES_POOL_SLOT_MAX || row < 0)
+        return NULL;
+    s = &g_slots[slotId];
+    if (s->pixels == NULL || s->clut == NULL || row >= s->rows)
+        return NULL;
+    pixW = (s->bpp == 4) ? s->w16 * 4 : s->w16 * 2;
+    rgba = (unsigned char*)malloc((size_t)pixW * (size_t)s->h * 4);
+    if (rgba == NULL)
+        return NULL;
+    pal = s->clut + (size_t)row * (size_t)s->clutW;
+    for (y = 0; y < s->h; y++)
+    {
+        const unsigned char* src = s->pixels + (size_t)y * (size_t)s->w16 * 2;
+
+        for (x = 0; x < pixW; x++)
+        {
+            unsigned       idx = (s->bpp == 4) ? ((src[x >> 1] >> ((x & 1) * 4)) & 0xFu) : src[x];
+            unsigned short c   = pal[((int)idx < s->clutW) ? idx : 0];
+            unsigned char* px  = &rgba[((size_t)y * (size_t)pixW + (size_t)x) * 4];
+            const int      r5 = c & 31, g5 = (c >> 5) & 31, b5 = (c >> 10) & 31;
+
+            px[0] = (unsigned char)((r5 << 3) | (r5 >> 2));
+            px[1] = (unsigned char)((g5 << 3) | (g5 >> 2));
+            px[2] = (unsigned char)((b5 << 3) | (b5 >> 2));
+            px[3] = (c == 0) ? 0 : 255;
+        }
+    }
+    *outW = pixW;
+    *outH = s->h;
+    return rgba;
+}

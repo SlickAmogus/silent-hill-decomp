@@ -4374,6 +4374,32 @@ void Pc_SkinChara_End(void* chara, void* otp, int shift, int hideHead)
     }
 }
 
+/* This frame's mesh of one material, for the ray tracer's mirrors: what
+ * Pc_SkinChara_End built, read before the draw uploads it. */
+int Pc_SkinChara_RtMesh(unsigned handle, const void** verts, int* vertCount, const unsigned** indices,
+                        int* indexCount, unsigned* glTexture)
+{
+    int ci = (int)((handle >> 8) & 0xFF), inst = (int)((handle >> 6) & 3), buf = (int)((handle >> 5) & 1),
+        m = (int)(handle & 0x1F);
+    const PcSkinChara* ch;
+    const PcSkinMat*   mat;
+
+    if (ci >= s_charaCount)
+        return 0;
+    ch = &s_chara[ci];
+    if (ch->state != 1 || m >= ch->matCount)
+        return 0;
+    mat = &ch->mats[m];
+    if (mat->out[inst][buf] == NULL || mat->idx[inst][buf] == NULL || mat->idxCount[inst][buf] < 3)
+        return 0;
+    *verts      = mat->out[inst][buf];
+    *vertCount  = mat->srcCount;
+    *indices    = (const unsigned*)mat->idx[inst][buf];
+    *indexCount = mat->idxCount[inst][buf];
+    *glTexture  = (unsigned)mat->texture;
+    return 1;
+}
+
 int Pc_SkinChara_PrepareDraw(u32 handle, PcModernDrawBinding* binding)
 {
     int ci = (int)((handle >> 8) & 0xFF), inst = (int)((handle >> 6) & 3), buf = (int)((handle >> 5) & 1),

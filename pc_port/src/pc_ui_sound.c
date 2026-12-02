@@ -43,12 +43,13 @@ struct PcUiSound
     int              rate;
 };
 
+static PcUiSound* UiSound_Create(SDL_AudioSpec spec, Uint8* wav, Uint32 len, const char* path);
+
 PcUiSound* PcUiSound_Load(const char* path)
 {
     SDL_AudioSpec spec;
     Uint8*        wav = NULL;
     Uint32        len = 0;
-    PcUiSound*    snd;
 
     if (!path || !path[0])
         return NULL;
@@ -58,6 +59,32 @@ PcUiSound* PcUiSound_Load(const char* path)
         SH_DBG("[UISND] %s: %s - cue disabled", path, SDL_GetError());
         return NULL;
     }
+    return UiSound_Create(spec, wav, len, path);
+}
+
+PcUiSound* PcUiSound_FromPcm(const short* pcm, int sampleCount, int rate)
+{
+    SDL_AudioSpec spec;
+    Uint8*        wav;
+
+    if (!pcm || sampleCount <= 0 || rate <= 0)
+        return NULL;
+    /* SDL's allocator: the buffer is released as a loaded WAV is. */
+    wav = (Uint8*)SDL_malloc((size_t)sampleCount * 2);
+    if (!wav)
+        return NULL;
+    memcpy(wav, pcm, (size_t)sampleCount * 2);
+    memset(&spec, 0, sizeof(spec));
+    spec.freq     = rate;
+    spec.format   = AUDIO_S16LSB;
+    spec.channels = 1;
+    return UiSound_Create(spec, wav, (Uint32)sampleCount * 2, "(memory)");
+}
+
+static PcUiSound* UiSound_Create(SDL_AudioSpec spec, Uint8* wav, Uint32 len, const char* path)
+{
+    PcUiSound* snd;
+
     if (spec.format != AUDIO_S16LSB || spec.channels < 1 || spec.channels > 2)
     {
         SH_DBG("[UISND] %s must be 16-bit PCM mono/stereo - cue disabled", path);

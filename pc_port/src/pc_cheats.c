@@ -253,6 +253,13 @@ static void act_log_camera(void)
     Pc_CamSnapDump();
 }
 
+static void act_location_marker(void)
+{
+    extern int  g_PcLocationMarker;
+    extern void Pc_LocMarker_Set(int on);
+    Pc_LocMarker_Set(!g_PcLocationMarker);
+}
+
 static void act_log_position(void)
 {
     s_SubCharacter* p = &g_SysWork.playerWork.player;
@@ -320,6 +327,8 @@ static const CheatRow s_debug[] = {
     { "FPS Display",          CH_FPS,     NULL, NULL },
     { "Log Harry position",   CH_ACTION,  NULL, act_log_position },
     { "Log camera shot",      CH_ACTION,  NULL, act_log_camera },
+    /* Free camera with a pointer: a click selects the texture under it. */
+    { "Texture tool",         CH_ACTION,  NULL, act_location_marker },
     { "Kill Harry",           CH_ACTION,  NULL, act_kill_harry },
 };
 

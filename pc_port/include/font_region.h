@@ -129,9 +129,30 @@ int  Font_HiresGridLive(void);
  * pack can stand in for any of them. */
 int  Font_RussianLayoutActive(void);
 
-/* gamedata/load/1ST/FONT16_RU.png decoded (loaded once, owned here), or NULL
- * when none is installed or it is not PAL-grid shaped. */
+/* The Cyrillic HD font (loaded once, owned here): gamedata/load/1ST/FONT16_RU.png,
+ * or else gamedata/font/russian.ttf drawn into the same grid. NULL when there
+ * is neither. */
 const unsigned char* Font_RuHiresImage(int* outW, int* outH);
+
+/* The Cyrillic font in use is drawn from a TrueType face, which also gives the
+ * layout cells for the two letters the atlas lacks: 0x85 and 0x93. */
+int  Font_RuTtfLive(void);
+
+/* The Latin atlas drawn from the face default_font names, as a PAL-shaped
+ * image the caller frees, carrying the active pack's letters. NULL when the
+ * face is off (the Original preset, no file) or a font pack is installed. */
+unsigned char* Font_DefaultFaceImage(int* outW, int* outH);
+
+/* The built-in font may draw with these settings (the HD Font switch aside). */
+int  Font_DefaultFaceEligible(void);
+
+/* Rebuild the font after hd_font, the preset, the render size or an installed
+ * font pack changed. Without `force` it does nothing unless the built-in
+ * font's on/off state would change. */
+void Font_DefaultFaceRefresh(int force);
+
+/* The 84 base cells of a freshly read FONT16 are the retail Latin ones. */
+int  Font_AtlasIsRetailLatin(const void* pixels, int widthWords, int height);
 
 /* What a hi-res font pack was cut for, from its pixel size alone. */
 #define FONT_PACK_SHAPE_UNKNOWN 0
