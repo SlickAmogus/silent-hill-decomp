@@ -12021,6 +12021,12 @@ void Game_PlayerInfoInit(void) // 0x8007E5AC
     model      = &g_SysWork.playerWork.extra.model;
 
     g_SysWork.enablePlayerMatchAnim = false;
+#ifdef SH_PC_PORT
+    {
+        extern void Pc_Match_Reset(void);
+        Pc_Match_Reset();
+    }
+#endif
 
     extraModel->anim.flags |= AnimFlag_Unlocked | AnimFlag_Visible;
     model->anim.flags      |= AnimFlag_Unlocked | AnimFlag_Visible;
