@@ -533,7 +533,9 @@ itself would go, and name each file by the texel rectangle of the picture it rep
 ```
 BG/HP1F012/0_160_47_255.png        the door
 BG/HP1F012/0_160_47_255_n.png      its normal map
-BG/HP1F012/0_160_47_255_orm.png    its occlusion / roughness / metal
+BG/HP1F012/0_160_47_255_r.png      its roughness
+BG/HP1F012/0_160_47_255_m.png      its metal
+BG/HP1F012/0_160_47_255_h.png      its height
 BG/HP1F012/64_16_95_79.png         the clock
 ```
 
@@ -563,13 +565,16 @@ drawn from (the disc art, a whole replacement or a texture pack), and a picture 
 file keeps drawing from that. A piece is loaded the first time it is drawn, and a texture
 with no such folder loads exactly as before.
 
-Not covered yet: ray-traced reflections show the page without its pieces, and so do the
-distant buildings of full town rendering.
+Ray-traced reflections show pieces too. Not covered yet: the distant buildings of full
+town rendering show the page without its pieces.
 
 #### PBR maps: normal, occlusion, roughness, metal
 
-A loose PNG replacement can bring two more images beside it, named after the image it
-belongs to with `_n` or `_orm` before the extension:
+[`Texture_Materials_Guide.md`](Texture_Materials_Guide.md) is the step-by-step version of
+this section and the one before it, written for texture work alone.
+
+A loose PNG replacement can bring more images beside it, named after the image it belongs
+to with a suffix before the extension (`_n`, `_r`, `_m`, `_h`, or `_orm`):
 
 ```
 BG/SC1FZ1.TIM.png        colour (the replacement itself)
