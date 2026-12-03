@@ -1909,7 +1909,12 @@ static int FontTtfDrawCell(const s_TtfFace* f, int glyph, int flags, int fitAdv,
     }
     else if (boxR > boxL)
     {
-        const float want = (float)((boxR - boxL) * S);
+        /* The atlas's own letter can reach the cell's last column (its O
+         * does); the face's letter must not, or its shadow and the soft edge
+         * of its right side fall outside the cell and are cut flat. On a black
+         * title that cannot be seen; over the US title's picture it can. */
+        const int   boxE = (boxR > FONT_TTF_INK_COLS && FONT_TTF_INK_COLS > boxL) ? FONT_TTF_INK_COLS : boxR;
+        const float want = (float)((boxE - boxL) * S);
         float       k    = want / inkW;
 
         if (k > FONT_TTF_STRETCH)
