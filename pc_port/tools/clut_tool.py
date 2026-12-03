@@ -404,7 +404,9 @@ def _rasterise(rowmap, prims, W, H, value=None):
     composite's own coverage.
     """
     clamped = 0
-    for p in prims:
+    # Row 0 is drawn last, so it wins every texel it samples: an installed composite IS
+    # the slot's row 0, and must be right for it everywhere.
+    for p in [q for q in prims if q["row"] != 0] + [q for q in prims if q["row"] == 0]:
         uv = p["uvs"]
         row = p["row"] if value is None else value
         if uv[0][0] >= W or uv[1][0] >= W or uv[2][0] >= W or uv[3][0] >= W or \
@@ -674,6 +676,65 @@ def _render_composite(tim, rowmap):
     return rgba, covered, oob
 
 
+# A palette row gets a picture of its own beside the composite (NAME_reference.pNN.png)
+# when this many of the texels it samples are shown by the composite in another colour
+# AND sit wholly inside such texels (all four neighbours too). That is a real second
+# colouring of a region; the one-texel seams where two neighbouring regions' polygons
+# overlap never have an inside. Kept in step with ClutComposer.RowVariantMinInner.
+ROW_VARIANT_MIN_INNER = 4
+
+
+def write_row_variants(tim, comp, rowmap, prims, out_path):
+    """Write NAME_reference.pNN.png for every row past 0 that needs one: the composite
+    with that row's texels in that row's colours. Row 0 never needs one. prims None is
+    a sheet no model references: the game picks its palette in code, so every row that
+    differs from row 0 gets its whole decode. Stale files are removed."""
+    W, H = tim["w"], tim["h"]
+    pal, ix = tim["palettes"], tim["idx"]
+    stem = os.path.splitext(out_path)[0]
+    rows = min(tim["clutH"], HIRES_POOL_MAX_ROWS)
+    made = 0
+    for r in range(1, HIRES_POOL_MAX_ROWS):
+        path = "%s.p%02d.png" % (stem, r)
+        img = None
+        if r < rows:
+            rr = bytearray(W * H * 4)
+            for i in range(W * H):
+                y, x = divmod(i, W)
+                _bgr555(pal[r][ix[y][x]], rr, i * 4)
+            if prims is None:
+                if rr != comp:
+                    img = rr
+            else:
+                one = [p for p in prims if p["row"] == r]
+                if one:
+                    plane = bytearray(W * H)
+                    _rasterise(plane, one, W, H, value=1)
+                    wrong = bytearray(W * H)
+                    for i in range(W * H):
+                        if plane[i] and rowmap[i] != r and rr[i * 4:i * 4 + 4] != comp[i * 4:i * 4 + 4]:
+                            wrong[i] = 1
+                    inner = 0
+                    for y in range(1, H - 1):
+                        o = y * W
+                        for x in range(1, W - 1):
+                            i = o + x
+                            if wrong[i] and wrong[i - 1] and wrong[i + 1] and wrong[i - W] and wrong[i + W]:
+                                inner += 1
+                    if inner >= ROW_VARIANT_MIN_INNER:
+                        img = bytearray(comp)
+                        for i in range(W * H):
+                            if plane[i]:
+                                img[i * 4:i * 4 + 4] = rr[i * 4:i * 4 + 4]
+        if img is None:
+            if os.path.isfile(path):
+                os.remove(path)
+            continue
+        write_png_rgba(path, W, H, bytes(img))
+        made += 1
+    return made
+
+
 def compose_tim(tim_path, prims, out_path, quiet=False, skip_shared_above=None):
     """Render one composite from an already-unioned prim list."""
     tim = parse_tim_indexed(open(tim_path, "rb").read())
@@ -686,6 +747,7 @@ def compose_tim(tim_path, prims, out_path, quiet=False, skip_shared_above=None):
     rgba, covered, oob = _render_composite(tim, rowmap)
     if not skipped:
         write_png_rgba(out_path, W, H, bytes(rgba))
+        write_row_variants(tim, rgba, rowmap, prims, out_path)
     rows = sorted({r for r in rowmap if r >= 0})
     stem = os.path.basename(tim_path)
     if not quiet:
@@ -867,6 +929,9 @@ def compose_all(idx, out_dir, only=None, exclude_shared=None):
                            os.path.splitext(os.path.basename(rel))[0] + "_reference.png")
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         write_png_rgba(dst, w, h, rgba)
+        if rows > 1:
+            write_row_variants(parse_tim_indexed(open(src, "rb").read()), bytearray(rgba),
+                               None, None, dst)
         # sharedBase 0: a flat sheet has no row map, so "how many rows draw this texel"
         # is not a question about it - it must not dilute the class averages either.
         stats[rel] = dict(path=dst, w=w, h=h, covered=w * h, total=w * h, rows=[0],

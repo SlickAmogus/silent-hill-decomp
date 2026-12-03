@@ -2405,10 +2405,15 @@ int HiresOverride_RegisterLoosePngAllRows(const char* label,
                                           int targetVramX, int targetVramY,
                                           int targetVramW, int targetVramH,
                                           int targetClutX, int targetClutY,
-                                          int rows, int originalBitDepth)
+                                          int rows, int originalBitDepth,
+                                          unsigned skipRowMask)
 {
     unsigned char* rgba = NULL;
     int w = 0, h = 0, bpp = 0, r, ok = 0;
+
+    /* Rows in skipRowMask have a file of their own, registered by the caller.
+     * Writing this image there first would upload it only to be replaced, on
+     * every reload of the TIM. */
 
     /* BC7 .dds whole-image replacement on the VRAM-rect path (regular/map/HUD
      * textures — the pool/chara path already detects .dds in PoolSlotRegister).
@@ -2426,6 +2431,8 @@ int HiresOverride_RegisterLoosePngAllRows(const char* label,
             if (rows < 1) rows = 1;
             for (r = 0; r < rows; r++)
             {
+                if (r < 32 && ((skipRowMask >> r) & 1u))
+                    continue;
                 if (HiresOverride_RegisterDdsKeyed(label, data, (size_t)size,
                         targetVramX, targetVramY, targetVramW, targetVramH,
                         targetClutX, targetClutY + r, originalBitDepth, 0) == 0)
@@ -2443,6 +2450,8 @@ int HiresOverride_RegisterLoosePngAllRows(const char* label,
         if (rows < 1) rows = 1;
         for (r = 0; r < rows && cached; r++)
         {
+            if (r < 32 && ((skipRowMask >> r) & 1u))
+                continue;
             cached = loose_cached(targetVramX, targetVramY, targetVramW, targetVramH, targetClutX,
                                   targetClutY + r, originalBitDepth, hash);
             if (targetClutX < 0 || targetClutY < 0) break;
@@ -2456,6 +2465,8 @@ int HiresOverride_RegisterLoosePngAllRows(const char* label,
         }
     for (r = 0; r < rows; r++)
     {
+        if (r < 32 && ((skipRowMask >> r) & 1u))
+            continue;
         /* Register the same image at each palette row's clut cell so every
          * palette a prim selects maps to it. No CLUT (16bpp / clut < 0) means
          * one palette-less entry — register once. */

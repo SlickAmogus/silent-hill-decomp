@@ -60,6 +60,85 @@ namespace SilentHillPC_Launcher
         /// 1-20% band is. Kept in step with clut_tool.py's SHARED_WARN_PCT.</summary>
         public const double SharedWarnPct = 20.0;
 
+        /// <summary>A palette row gets a picture of its own beside the composite
+        /// (NAME_reference.pNN.png) when this many of the texels it samples are shown by the
+        /// composite in another colour AND sit wholly inside such texels (all four neighbours
+        /// too). That is a real second colouring of a region; the one-texel seams where two
+        /// neighbouring regions' polygons overlap never have an inside. Kept in step with
+        /// clut_tool.py's ROW_VARIANT_MIN_INNER.</summary>
+        public const int RowVariantMinInner = 4;
+
+        /// <summary>Writes NAME_reference.pNN.png for every row past 0 that needs one: the
+        /// composite with that row's texels in that row's colours. Row 0 never needs one (it
+        /// wins every texel it samples). A sheet no model references passes prims null: the
+        /// game picks its palette in code, so every row that differs from row 0 gets its whole
+        /// decode. Stale files of rows that no longer need one are removed.</summary>
+        private static int WriteRowVariants(byte[] tim, byte[] comp, int[] rm, List<Prim> prims,
+                                            int W, int H, int clutRows, string outPng)
+        {
+            int made = 0;
+            string stem = outPng.Substring(0, outPng.Length - Path.GetExtension(outPng).Length);
+            int rows = Math.Min(clutRows, HiresPoolMaxRows);
+            var one = new List<Prim>();
+            var wrong = new bool[W * H];
+            for (int r = 1; r < HiresPoolMaxRows; r++)
+            {
+                string path = stem + ".p" + r.ToString("00") + ".png";
+                byte[] rr = null;
+                int[] plane = null;
+                bool need = false;
+                if (r < rows)
+                {
+                    int rw, rh, rc;
+                    string e;
+                    if (!TimConverter.DecodeToRgba(tim, r, out rr, out rw, out rh, out rc, out e)) rr = null;
+                }
+                if (rr != null && prims == null)
+                {
+                    for (int i = 0; i < W * H * 4 && !need; i++) need = rr[i] != comp[i];
+                }
+                else if (rr != null)
+                {
+                    one.Clear();
+                    for (int i = 0; i < prims.Count; i++) if (prims[i].Row == r) one.Add(prims[i]);
+                    if (one.Count > 0)
+                    {
+                        int clamped;
+                        plane = BuildRowMap(one, W, H, 0, out clamped);
+                        for (int i = 0; i < W * H; i++)
+                            wrong[i] = plane[i] >= 0 && rm[i] != r &&
+                                       (rr[i * 4] != comp[i * 4] || rr[i * 4 + 1] != comp[i * 4 + 1] ||
+                                        rr[i * 4 + 2] != comp[i * 4 + 2] || rr[i * 4 + 3] != comp[i * 4 + 3]);
+                        int inner = 0;
+                        for (int y = 1; y < H - 1 && inner < RowVariantMinInner; y++)
+                            for (int x = 1; x < W - 1; x++)
+                            {
+                                int i = y * W + x;
+                                if (wrong[i] && wrong[i - 1] && wrong[i + 1] && wrong[i - W] && wrong[i + W]) inner++;
+                            }
+                        need = inner >= RowVariantMinInner;
+                    }
+                }
+                if (!need)
+                {
+                    if (File.Exists(path)) File.Delete(path);
+                    continue;
+                }
+                byte[] img;
+                if (prims == null) img = rr;
+                else
+                {
+                    img = (byte[])comp.Clone();
+                    for (int i = 0; i < W * H; i++)
+                        if (plane[i] >= 0) Buffer.BlockCopy(rr, i * 4, img, i * 4, 4);
+                }
+                using (var bmp = RgbaToBitmap(img, W, H))
+                    bmp.Save(path, ImageFormat.Png);
+                made++;
+            }
+            return made;
+        }
+
         private const int LmMagic   = 0x30;   // '0'
         private const int LmVersion = 6;
         private const int IpdMagic  = 20;     // IPD_HEADER_MAGIC
@@ -319,9 +398,13 @@ namespace SilentHillPC_Launcher
             var rm = new int[W * H];
             for (int i = 0; i < rm.Length; i++) rm[i] = -1;
             int clamped = 0;
+            // Row 0 is drawn last, so it wins every texel it samples: an installed
+            // composite IS the slot's row 0, and must be right for it everywhere.
+            for (int pass = 0; pass < 2; pass++)
             for (int i = 0; i < prims.Count; i++)
             {
                 Prim p = prims[i];
+                if ((p.Row == 0) != (pass == 1)) continue;
                 if (p.U0 >= W || p.U1 >= W || p.U2 >= W || p.U3 >= W ||
                     p.V0 >= H || p.V1 >= H || p.V2 >= H || p.V3 >= H)
                 {
@@ -901,6 +984,7 @@ namespace SilentHillPC_Launcher
             public int ClampedPrims;
             public int OutOfRangeTexels;
             public string Kind;                 // "composite" | "flat" | "flat-multirow"
+            public int RowVariants;             // NAME_reference.pNN.png files written beside it
             public int SharedTexels;            // painted texels MORE THAN ONE palette row samples
             public int SharedBase;              // painted texels the share is measured over
             public readonly List<int> Rows = new List<int>();
@@ -965,6 +1049,7 @@ namespace SilentHillPC_Launcher
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             using (var bmp = RgbaToBitmap(comp, W, H))
                 bmp.Save(outPng, ImageFormat.Png);
+            res.RowVariants = WriteRowVariants(tim, comp, rm, prims, W, H, clutRows, outPng);
             if (CutPieces) res.Pieces = WritePieces(comp, W, H, prims, outPng);
             return res;
         }
@@ -1098,6 +1183,7 @@ namespace SilentHillPC_Launcher
                 Path = outPng, Width = W, Height = H, Covered = W * H, Total = W * H,
                 ClutRows = clutRows, Kind = clutRows <= 1 ? "flat" : "flat-multirow"
             };
+            res.RowVariants = WriteRowVariants(tim, rgba, null, null, W, H, clutRows, outPng);
             res.Rows.Add(0);
             return res;
         }
