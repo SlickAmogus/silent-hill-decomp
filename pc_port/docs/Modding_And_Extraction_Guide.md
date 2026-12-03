@@ -491,8 +491,15 @@ offset 4 of an `.IPD` (world geometry chunk). Materials are matched to their `.T
   upscale: one image per `BG` sheet instead of one per palette row. Texels no model reaches
   are filled from palette row 0, the row the game falls back to, so an upscaler has real
   neighbours at every island edge and nothing drawn outside the model data turns into a
-  hole. A sheet past the 20% shared limit below keeps the per-row route, since its palette
-  variants would collapse into one. Priority for one texture, highest first: a
+  hole.
+- **Extra colours of a composite.** Some textures draw the same picture through several
+  palettes: one wall in two colours. One image can hold only one of them, so beside such
+  a composite the tools also write `NAME_reference.pNN.png`, one per palette row that
+  needs it (171 textures on the disc, 694 files). Each is the composite as that palette
+  draws it. Upscale them with the composite and install them beside it under the same
+  names (`.dds` works too). The game draws palette row NN from its file and every other
+  row from the composite. There is never a `p00`: the composite is always right for
+  row 0. They use the composite's material maps. Priority for one texture, highest first: a
   `NAME.TIM.pNN.png` set, `NAME.TIM.png`, `NAME.png`, then `NAME_reference.png`; at each
   step a `.dds` beats a `.png`.
 - **Build one Reference** — *Reference…* in the Mod Manager, or

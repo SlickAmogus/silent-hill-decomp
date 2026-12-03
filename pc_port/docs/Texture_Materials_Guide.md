@@ -215,7 +215,11 @@ it mirror a little more evenly, which reads as a dull pane.
   - `<FOLDER>/<NAME>/<rectangle>.png`: the object's piece. This is the file to edit.
   - `<FOLDER>/<NAME>.TIM.pNN.png`: the whole page through the clicked palette.
   - `<FOLDER>/<NAME>_reference.png`: the whole page with every picture in the palette
-    the game draws it with. Written when the game still holds the disc art.
+    the game draws it with. Written when the game still holds the disc art. Where the
+    launcher's extraction also wrote `<NAME>_reference.pNN.png` files, the page has
+    pictures the game draws in more than one colour: each of those files is the page
+    as one extra palette draws it, and installs beside the composite under the same
+    name.
   - a `.txt` note listing what you clicked.
 - **I** copies the picture, **P** pastes the copied picture over the selected one, to
   try a look without leaving the game. **O** shows the original again.
