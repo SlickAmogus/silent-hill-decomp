@@ -28,6 +28,7 @@
 #include "texpack_lazy.h"
 #include "pc_rt.h"
 #include "sh_log.h"
+#include "stb_image.h"
 
 extern int   g_DebugCamEnabled;
 extern e_MapIdx g_CurrentMapIdx;
@@ -341,6 +342,155 @@ static void TexTool_Log(void)
     TexTool_Toast("logged as mark #%d", s_markCount);
 }
 
+/* Textures the loader put straight into VRAM (everything outside the texture
+ * pool: HUD, items, effects, menus): the disc file each rectangle came from,
+ * so the tool can save one under the name its replacement takes. */
+typedef struct
+{
+    short px, py, pw, ph; /* pixel rectangle, VRAM cells */
+    short cx, cy, cw, ch; /* palette rectangle; cw 0 = none */
+    char  bpp;
+    char  folder[16];
+    char  name[24];
+} s_VramTim;
+
+#define VRAM_TIM_MAX 256
+static s_VramTim s_vramTims[VRAM_TIM_MAX];
+static int       s_vramTimCount = 0;
+
+void Pc_TexTool_NoteVramTim(const char* folder, const char* name, int px, int py, int pw, int ph, int cx, int cy, int cw,
+                            int ch, int bpp)
+{
+    s_VramTim* e;
+    int        i, n = 0;
+
+    /* What this upload overwrote is no longer that file's picture. */
+    for (i = 0; i < s_vramTimCount; i++)
+    {
+        const s_VramTim* o = &s_vramTims[i];
+
+        if (px < o->px + o->pw && o->px < px + pw && py < o->py + o->ph && o->py < py + ph)
+            continue;
+        s_vramTims[n++] = *o;
+    }
+    if (n == VRAM_TIM_MAX)
+    {
+        memmove(&s_vramTims[0], &s_vramTims[1], sizeof(s_vramTims[0]) * (VRAM_TIM_MAX - 1));
+        n--;
+    }
+    e = &s_vramTims[n++];
+    e->px = (short)px; e->py = (short)py; e->pw = (short)pw; e->ph = (short)ph;
+    e->cx = (short)cx; e->cy = (short)cy; e->cw = (short)cw; e->ch = (short)ch;
+    e->bpp = (char)bpp;
+    snprintf(e->folder, sizeof(e->folder), "%s", folder);
+    snprintf(e->name, sizeof(e->name), "%s", name);
+    s_vramTimCount = n;
+}
+
+/* The disc file a picked VRAM surface is drawn from, or NULL: a picture the
+ * game made itself has none. */
+static const s_VramTim* TexTool_VramTimFind(const PsyXPickResult* r)
+{
+    const int fmt   = (r->page >> 5) & 3;
+    const int x     = (r->page & 0xF) * 64 + ((fmt == 0) ? (r->uvLo[0] >> 2) : (fmt == 1) ? (r->uvLo[0] >> 1) : r->uvLo[0]);
+    const int y     = ((r->page >> 4) & 1) * 256 + r->uvLo[1];
+    const int clutX = (r->clut & 0x3F) * 16, clutY = (r->clut >> 6) & 0x3FF;
+    int       i;
+
+    if (r->pool || (r->clut & 0x8000) || (r->page & 0x80))
+        return NULL;
+    for (i = s_vramTimCount - 1; i >= 0; i--)
+    {
+        const s_VramTim* e = &s_vramTims[i];
+
+        if (e->bpp != ((fmt == 0) ? 4 : (fmt == 1) ? 8 : 16))
+            continue;
+        if (x < e->px || x >= e->px + e->pw || y < e->py || y >= e->py + e->ph)
+            continue;
+        if (fmt < 2 && (e->cw <= 0 || clutX < e->cx || clutX >= e->cx + e->cw || clutY < e->cy || clutY >= e->cy + e->ch))
+            continue;
+        return e;
+    }
+    return NULL;
+}
+
+static void TexTool_VramTexel(const s_VramTim* e, int tx, int ty, int clutX, int clutY, unsigned char* px)
+{
+    extern unsigned short PsyX_VramRead(int x, int y);
+    unsigned short        word;
+
+    if (e->bpp == 4)
+        word = PsyX_VramRead(clutX + ((PsyX_VramRead(e->px + (tx >> 2), e->py + ty) >> ((tx & 3) * 4)) & 0xF), clutY);
+    else if (e->bpp == 8)
+        word = PsyX_VramRead(clutX + ((PsyX_VramRead(e->px + (tx >> 1), e->py + ty) >> ((tx & 1) * 8)) & 0xFF), clutY);
+    else
+        word = PsyX_VramRead(e->px + tx, e->py + ty);
+    px[0] = (unsigned char)(((word & 31) << 3) | ((word & 31) >> 2));
+    px[1] = (unsigned char)((((word >> 5) & 31) << 3) | (((word >> 5) & 31) >> 2));
+    px[2] = (unsigned char)((((word >> 10) & 31) << 3) | (((word >> 10) & 31) >> 2));
+    px[3] = (word == 0) ? 0 : 255;
+}
+
+/* The composite of such a file, for the caller to free: the whole picture
+ * through its first palette, and what was clicked through the palette it is
+ * drawn with. A composite saved before (path) is kept and painted onto, so
+ * clicking each object of a sheet builds up all of them. */
+static unsigned char* TexTool_VramTimComposite(const s_VramTim* e, const PsyXPickResult* r, const char* path, int* outW,
+                                               int* outH)
+{
+    const int      ppc = (e->bpp == 4) ? 4 : (e->bpp == 8) ? 2 : 1;
+    const int      w = e->pw * ppc, h = e->ph;
+    const int      clutX = (r->clut & 0x3F) * 16, clutY = (r->clut >> 6) & 0x3FF;
+    const int      ox = ((r->page & 0xF) * 64 - e->px) * ppc, oy = ((r->page >> 4) & 1) * 256 - e->py;
+    unsigned char* out = (unsigned char*)malloc((size_t)w * (size_t)h * 4);
+    int            x, y, kw = 0, kh = 0, kn = 0;
+    unsigned char* kept;
+
+    if (out == NULL)
+        return NULL;
+    kept = NULL;
+    {
+        FILE* kf = fopen(path, "rb");
+
+        if (kf != NULL)
+        {
+            long           ksz;
+            unsigned char* kbuf;
+
+            fseek(kf, 0, SEEK_END);
+            ksz = ftell(kf);
+            fseek(kf, 0, SEEK_SET);
+            kbuf = (ksz > 0) ? (unsigned char*)malloc((size_t)ksz) : NULL;
+            if (kbuf != NULL && fread(kbuf, 1, (size_t)ksz, kf) == (size_t)ksz)
+                kept = stbi_load_from_memory(kbuf, (int)ksz, &kw, &kh, &kn, 4);
+            free(kbuf);
+            fclose(kf);
+        }
+    }
+    if (kept != NULL && kw == w && kh == h)
+    {
+        memcpy(out, kept, (size_t)w * (size_t)h * 4);
+    }
+    else
+    {
+        for (y = 0; y < h; y++)
+            for (x = 0; x < w; x++)
+                TexTool_VramTexel(e, x, y, e->cx, e->cy, &out[((size_t)y * w + x) * 4]);
+    }
+    if (kept != NULL)
+        stbi_image_free(kept);
+    if (e->bpp <= 8)
+    {
+        for (y = r->uvLo[1] + oy; y <= r->uvHi[1] + oy; y++)
+            for (x = r->uvLo[0] + ox; x <= r->uvHi[0] + ox; x++)
+                if (x >= 0 && y >= 0 && x < w && y < h)
+                    TexTool_VramTexel(e, x, y, clutX, clutY, &out[((size_t)y * w + x) * 4]);
+    }
+    *outW = w;
+    *outH = h;
+    return out;
+}
+
 /* The panel: what the selected surface is, then the keys that act on it. */
 static void TexTool_HudBuild(void)
 {
@@ -372,6 +522,14 @@ static void TexTool_HudBuild(void)
         snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "palette\t0x%04X (x=%d y=%d)", r->clut, (r->clut & 0x3F) * 16,
                  (r->clut >> 6) & 0x3FF);
         snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "uv\t(%d,%d)-(%d,%d)", r->uvLo[0], r->uvLo[1], r->uvHi[0], r->uvHi[1]);
+        {
+            const s_VramTim* e = TexTool_VramTimFind(r);
+
+            if (e != NULL)
+                snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "file\t%s/%s", e->folder, e->name);
+            else
+                snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "file\tnone: the game draws this picture itself");
+        }
     }
     snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "surface\t%s, colour (%d,%d,%d), reflective: %s",
              s_blendNames[(r->blend >= 0 && r->blend < 5) ? r->blend : 0], r->rgb[0], r->rgb[1], r->rgb[2],
@@ -743,6 +901,68 @@ static void TexTool_Save(void)
             TexTool_Toast("saved %s", composite);
         }
         return;
+    }
+
+    /* A texture loaded straight into VRAM, from a disc file: its composite,
+     * under the name a loose replacement of that file takes. */
+    {
+        const s_VramTim* e = TexTool_VramTimFind(&s_sel);
+
+        if (e != NULL)
+        {
+            char           stem[24], note[320];
+            char*          dot;
+            int            w = 0, h = 0;
+            unsigned char* comp;
+            FILE*          f;
+
+            snprintf(stem, sizeof(stem), "%s", e->name);
+            dot = strrchr(stem, '.');
+            if (dot != NULL)
+                *dot = '\0';
+            snprintf(path, sizeof(path), "gamedata/texturetool/%s/%s_reference.png", e->folder, stem);
+            comp = TexTool_VramTimComposite(e, &s_sel, path, &w, &h);
+            if (comp == NULL || !TexTool_WritePng(path, comp, w, h))
+            {
+                free(comp);
+                TexTool_Toast("could not save %s", path);
+                return;
+            }
+            free(comp);
+            snprintf(note, sizeof(note), "gamedata/texturetool/%s/%s.txt", e->folder, stem);
+            f = fopen(note, "rb");
+            if (f != NULL)
+            {
+                fclose(f);
+                f = fopen(note, "a");
+            }
+            else
+            {
+                f = fopen(note, "w");
+                if (f != NULL)
+                {
+                    fprintf(f, "%s_reference.png is the composite of %s, %dx%d texels: the whole picture, and each part\n", stem,
+                            e->name, w, h);
+                    fprintf(f, "that was clicked in the palette the game draws it with. Parts not clicked yet are in the\n");
+                    fprintf(f, "file's first palette: click them and save again to add them.\n");
+                    fprintf(f, "To replace it, put the edited file (any size) in gamedata/load/%s/ under the same name.\n", e->folder);
+                    fprintf(f, "Each line below is a part that was clicked (left,top,right,bottom).\n\n");
+                }
+            }
+            if (f != NULL)
+            {
+                const int ppc = (e->bpp == 4) ? 4 : (e->bpp == 8) ? 2 : 1;
+                const int ox  = ((s_sel.page & 0xF) * 64 - e->px) * ppc, oy = ((s_sel.page >> 4) & 1) * 256 - e->py;
+
+                fprintf(f, "part %d,%d,%d,%d   palette row %d   %s room %d\n", s_sel.uvLo[0] + ox, s_sel.uvLo[1] + oy,
+                        s_sel.uvHi[0] + ox, s_sel.uvHi[1] + oy, ((s_sel.clut >> 6) & 0x3FF) - e->cy,
+                        MapRegistry_GetName(g_CurrentMapIdx), (int)g_SavegamePtr->mapRoomIdx);
+                fclose(f);
+            }
+            SH_DBG_ECHO("[TEXTOOL] saved the composite %s (%dx%d)", path, w, h);
+            TexTool_Toast("saved %s", path);
+            return;
+        }
     }
 
     {
