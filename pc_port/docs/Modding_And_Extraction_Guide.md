@@ -493,13 +493,12 @@ offset 4 of an `.IPD` (world geometry chunk). Materials are matched to their `.T
   neighbours at every island edge and nothing drawn outside the model data turns into a
   hole.
 - **Objects in a second colour.** The game draws some objects through more than one
-  palette: the same wall in grey in one room and brown in the next. One image holds one
-  colour, so for each such object the launcher also writes the piece in its other colour,
-  in the texture's piece folder: `NAME/x0_y0_x1_y1.pNN.png` (545 files over 116 textures
-  on the USA disc, all small). `NN` is the palette row. Upscale them with the composites
-  and install them under the same names. The game gives a `.pNN` piece to the polygons
-  drawn through that palette and the plain piece, or the composite, to the rest. They are
-  written whether or not the box to cut every piece is ticked. Priority for one texture, highest first: a
+  palette: the same wall in grey in one room and brown in the next. The composite holds
+  one of them and the game works the other out: for each texel it adds the difference
+  between the two palettes to your image, so one composite is all a texture needs. A
+  composite repainted until it no longer resembles the disc is drawn as it is for every
+  palette. (PNG composites on textures the game keeps in its texture pool, which is the
+  map and character textures; a `.dds` composite is drawn in one colour.) Priority for one texture, highest first: a
   `NAME.TIM.pNN.png` set, `NAME.TIM.png`, `NAME.png`, then `NAME_reference.png`; at each
   step a `.dds` beats a `.png`.
 - **Build one Reference** — *Reference…* in the Mod Manager, or
@@ -550,14 +549,12 @@ You do not work the rectangles out by hand:
 
 - The launcher's extract dialog cuts every texture into its pictures (*Also cut each
   texture into its separate pictures*): the folders it writes are already named this way.
-- In game, the texture tool (`texturetool` in the console) saves the picture you click
-  under `gamedata/texturetool/`, named the same way.
+- In game, the texture tool (`texturetool` in the console) frames the object you click
+  and lists its rectangle in the note it saves beside the composite.
 
 A piece can have a second file for one palette: `0_160_47_255.p03.png` is the same
-rectangle as the game draws it through palette row 3 (the same wall in another colour,
-in another room). The game uses it for the polygons of that palette and the plain file
-for the rest. The launcher's extraction writes these for every object the game shows in
-more than one colour.
+rectangle as the game draws it through palette row 3. It is only needed to paint an
+object's second colour by hand: without it the game works that colour out itself.
 
 Both tools cut by the game's own objects. A room keeps each door, cabinet or sign as a
 mesh of its own, and a piece is everything one such mesh draws from the page: the whole
