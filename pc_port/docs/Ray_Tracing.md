@@ -8,7 +8,7 @@ name. Both are off by default and independent of each other.
 
 | Where | How |
 |---|---|
-| Preset | **Enhanced: RTX Normal**, **RTX High** or **RTX Ultra** in the launcher's simple view, PC Options or the quick menu. Windows desktop build only |
+| Preset | **Enhanced: RT Normal**, **RT High** or **RT Ultra** in the launcher's simple view, PC Options or the quick menu. Windows desktop build only |
 | `config.cfg` | `rt_shadows = 1`, `rt_reflections = 1`, `rt_ao = 1` |
 | Console | `rtshadows 1`, `rtreflections 1`, `rtao 1` (saved to the config) |
 
@@ -17,9 +17,9 @@ shadows, reflections and ambient occlusion on:
 
 | Preset | Traced at | Shadow rays | Occlusion rays | Bounce rays |
 |---|---|---|---|---|
-| RTX Normal | half size | 2 | 3 | off |
-| RTX High | full size | 4 | 4 | 2 |
-| RTX Ultra | full size | 8 | 8 | 4 |
+| RT Normal | half size | 2 | 3 | off |
+| RT High | full size | 4 | 4 | 2 |
+| RT Ultra | full size | 8 | 8 | 4 |
 
 A preset leaves the bounce light's strength (`rt_gi_strength`) as it is.
 

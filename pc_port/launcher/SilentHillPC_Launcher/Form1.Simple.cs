@@ -39,7 +39,7 @@ public partial class Form1
     private static readonly string[] SimplePresetNames =
     {
         "Original", "Enhanced: Low Spec", "Enhanced: Normal", "Enhanced: High Quality", "Enhanced: Ultra Quality",
-        "Enhanced: RTX Normal", "Enhanced: RTX High", "Enhanced: RTX Ultra", "Custom",
+        "Enhanced: RT Normal", "Enhanced: RT High", "Enhanced: RT Ultra", "Custom",
     };
     private static readonly string[] SimplePresetAbout =
     {
@@ -399,7 +399,7 @@ public partial class Form1
 
     // ---- presets: the same table as the game's PcConfig_SimplePresetValues ----
 
-    // The RTX presets are Normal, High and Ultra with ray tracing on.
+    // The RT presets are Normal, High and Ultra with ray tracing on.
     private static int SimpleRtLevel(int id) { return id >= 5 && id <= 7 ? id - 4 : 0; }
 
     private static Dictionary<string, string> SimplePresetValues(int id)
@@ -438,8 +438,8 @@ public partial class Form1
         v["per_pixel_lighting"]    = id >= 2 ? "1" : "0";
         v["chara_per_pixel_light"] = id >= 2 ? "1" : "0";
         if (id >= 3) v["hero_light"] = "2";
-        // Ray-traced shadows, reflections and ambient occlusion: the RTX presets.
-        // Half size and few rays on RTX Normal, the full picture above it.
+        // Ray-traced shadows, reflections and ambient occlusion: the RT presets.
+        // Half size and few rays on RT Normal, the full picture above it.
         v["rt_shadows"]     = rt > 0 ? "1" : "0";
         v["rt_reflections"] = rt > 0 ? "1" : "0";
         v["rt_ao"]          = rt > 0 ? "1" : "0";
@@ -449,7 +449,7 @@ public partial class Form1
             v["rt_shadow_samples"]  = rt == 1 ? "2" : (rt == 2 ? "4" : "8");
             v["rt_ao_samples"]      = rt == 1 ? "3" : (rt == 2 ? "4" : "8");
         }
-        // Bounce light from RTX High up (its strength is left to the player).
+        // Bounce light from RT High up (its strength is left to the player).
         v["rt_gi"] = rt >= 2 ? "1" : "0";
         if (rt >= 2)
             v["rt_gi_samples"] = rt == 2 ? "2" : "4";

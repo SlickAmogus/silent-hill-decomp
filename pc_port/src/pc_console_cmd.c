@@ -573,7 +573,7 @@ static const char* const HELP_LINES[] = {
     " rtreflections [0|1]  ray-traced reflections (rtmaterials)",
     " rtao [0|1 | strength rays radius]  ray-traced ambient occlusion",
     " rthalf [0|1]         ray tracing at half size (faster)",
-    " rtx [0|1]            all ray tracing off / on, not saved (bind a key to it)",
+    " rt [0|1]             all ray tracing off / on, not saved (bind a key to it)",
     " collvis [0|1]  collision visualizer panel",
     " fastforward [0|1] / ff   speed the game up",
     " wireframe [0|1] / notex [0|1]   render debug",
@@ -2205,11 +2205,11 @@ void Pc_ConsoleExec(const char* line)
             Pc_Rt_ApplyConfig();
         }
         cprintf("ray tracing frame blending: %s", g_PcConfig.rtDenoise ? "on" : "off");
-    } else if (strcmp(cmd, "RTX") == 0) {
-        /* All ray tracing off and back on, for a before-and-after: "rtx"
-         * flips it, "rtx 0" / "rtx 1". Nothing is saved: on is what the
-         * config says, or RTX Ultra's ray tracing where it has none. Bindable
-         * ("bind F7 RTX"). */
+    } else if (strcmp(cmd, "RT") == 0 || strcmp(cmd, "RTX") == 0) {
+        /* All ray tracing off and back on, for a before-and-after: "rt"
+         * flips it, "rt 0" / "rt 1". Nothing is saved: on is what the
+         * config says, or RT Ultra's ray tracing where it has none. Bindable
+         * ("bind F7 RT"). The old name "rtx" still works, for binds made with it. */
         extern int  g_PsyX_UseRtShadows, g_PsyX_UseRtReflections, g_PsyX_UseRtAo;
         extern int  g_PsyX_RtShadowSamples, g_PsyX_RtAoSamples, g_PsyX_RtScaleDiv;
         extern void Pc_Rt_ApplyConfig(void);

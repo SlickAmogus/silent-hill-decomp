@@ -1979,9 +1979,9 @@ typedef struct { int native, vsync, fps, filter, msaa, pgxp, flash, shadow, deca
 static void PcConfig_SimplePresetValues(int p, SimplePreset* v)
 {
     const s_PcConfig* d = &s_PcConfigDefaults;
-    /* An RTX preset is one of the ordinary ones with ray tracing on: half
+    /* An RT preset is one of the ordinary ones with ray tracing on: half
      * size and few rays on Normal, the full picture above it. */
-    const int rt = (p == PC_SIMPLE_RTX_NORMAL) ? 1 : ((p == PC_SIMPLE_RTX_HIGH) ? 2 : ((p == PC_SIMPLE_RTX) ? 3 : 0));
+    const int rt = (p == PC_SIMPLE_RT_NORMAL) ? 1 : ((p == PC_SIMPLE_RT_HIGH) ? 2 : ((p == PC_SIMPLE_RT_ULTRA) ? 3 : 0));
     /* Bounce light from High up: it costs about as much again as the
      * occlusion, and Normal traces at half size to save exactly that. */
     static const struct { int half, rays, aoRays, gi; } rtq[4] = { { 0, 4, 4, 0 }, { 1, 2, 3, 0 }, { 0, 4, 4, 2 }, { 0, 8, 8, 4 } };
