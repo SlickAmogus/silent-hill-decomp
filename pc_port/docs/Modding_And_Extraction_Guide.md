@@ -492,14 +492,14 @@ offset 4 of an `.IPD` (world geometry chunk). Materials are matched to their `.T
   are filled from palette row 0, the row the game falls back to, so an upscaler has real
   neighbours at every island edge and nothing drawn outside the model data turns into a
   hole.
-- **Extra colours of a composite.** Some textures draw the same picture through several
-  palettes: one wall in two colours. One image can hold only one of them, so beside such
-  a composite the tools also write `NAME_reference.pNN.png`, one per palette row that
-  needs it (171 textures on the disc, 694 files). Each is the composite as that palette
-  draws it. Upscale them with the composite and install them beside it under the same
-  names (`.dds` works too). The game draws palette row NN from its file and every other
-  row from the composite. There is never a `p00`: the composite is always right for
-  row 0. They use the composite's material maps. Priority for one texture, highest first: a
+- **Objects in a second colour.** The game draws some objects through more than one
+  palette: the same wall in grey in one room and brown in the next. One image holds one
+  colour, so for each such object the launcher also writes the piece in its other colour,
+  in the texture's piece folder: `NAME/x0_y0_x1_y1.pNN.png` (545 files over 116 textures
+  on the USA disc, all small). `NN` is the palette row. Upscale them with the composites
+  and install them under the same names. The game gives a `.pNN` piece to the polygons
+  drawn through that palette and the plain piece, or the composite, to the rest. They are
+  written whether or not the box to cut every piece is ticked. Priority for one texture, highest first: a
   `NAME.TIM.pNN.png` set, `NAME.TIM.png`, `NAME.png`, then `NAME_reference.png`; at each
   step a `.dds` beats a `.png`.
 - **Build one Reference** — *Reference…* in the Mod Manager, or
@@ -552,6 +552,12 @@ You do not work the rectangles out by hand:
   texture into its separate pictures*): the folders it writes are already named this way.
 - In game, the texture tool (`texturetool` in the console) saves the picture you click
   under `gamedata/texturetool/`, named the same way.
+
+A piece can have a second file for one palette: `0_160_47_255.p03.png` is the same
+rectangle as the game draws it through palette row 3 (the same wall in another colour,
+in another room). The game uses it for the polygons of that palette and the plain file
+for the rest. The launcher's extraction writes these for every object the game shows in
+more than one colour.
 
 Both tools cut by the game's own objects. A room keeps each door, cabinet or sign as a
 mesh of its own, and a piece is everything one such mesh draws from the page: the whole
