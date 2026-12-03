@@ -431,10 +431,11 @@ static void TexTool_VramTexel(const s_VramTim* e, int tx, int ty, int clutX, int
     px[3] = (word == 0) ? 0 : 255;
 }
 
-/* The composite of such a file, for the caller to free: the whole picture
- * through its first palette, and what was clicked through the palette it is
- * drawn with. A composite saved before (path) is kept and painted onto, so
- * clicking each object of a sheet builds up all of them. */
+/* The composite of such a file, for the caller to free: every texel in the
+ * palette the models in memory draw it with (rooms, characters, the item in
+ * hand), what was clicked in the palette it is drawn with, and the rest in the
+ * first palette. A composite saved before (path) is kept and painted onto, so
+ * parts no model draws (sprites, effects) build up click by click. */
 static unsigned char* TexTool_VramTimComposite(const s_VramTim* e, const PsyXPickResult* r, const char* path, int* outW,
                                                int* outH)
 {
@@ -479,6 +480,19 @@ static unsigned char* TexTool_VramTimComposite(const s_VramTim* e, const PsyXPic
     }
     if (kept != NULL)
         stbi_image_free(kept);
+    if (e->bpp <= 8 && e->cw > 0)
+    {
+        unsigned char* map = (unsigned char*)calloc((size_t)w * (size_t)h, 1);
+
+        if (map != NULL && Pc_Rt_VramRowMap(e->px, e->py, e->cx, e->cy, e->cw, e->ch, e->bpp, map, w, h) > 0)
+        {
+            for (y = 0; y < h; y++)
+                for (x = 0; x < w; x++)
+                    if (map[y * w + x] != 0)
+                        TexTool_VramTexel(e, x, y, e->cx, e->cy + map[y * w + x] - 1, &out[((size_t)y * w + x) * 4]);
+        }
+        free(map);
+    }
     if (e->bpp <= 8)
     {
         for (y = r->uvLo[1] + oy; y <= r->uvHi[1] + oy; y++)
@@ -941,10 +955,10 @@ static void TexTool_Save(void)
                 f = fopen(note, "w");
                 if (f != NULL)
                 {
-                    fprintf(f, "%s_reference.png is the composite of %s, %dx%d texels: the whole picture, and each part\n", stem,
+                    fprintf(f, "%s_reference.png is the composite of %s, %dx%d texels: the whole picture, every part\n", stem,
                             e->name, w, h);
-                    fprintf(f, "that was clicked in the palette the game draws it with. Parts not clicked yet are in the\n");
-                    fprintf(f, "file's first palette: click them and save again to add them.\n");
+                    fprintf(f, "in the palette the game draws it with. A part that only a sprite or an effect draws is\n");
+                    fprintf(f, "in the file's first palette until it is clicked: click it and save again to add it.\n");
                     fprintf(f, "To replace it, put the edited file (any size) in gamedata/load/%s/ under the same name.\n", e->folder);
                     fprintf(f, "Each line below is a part that was clicked (left,top,right,bottom).\n\n");
                 }
