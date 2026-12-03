@@ -482,35 +482,6 @@ static int Loose_ResolveWhole(const char* base, char* out, size_t outSize)
     return 0;
 }
 
-/* A composite shows each texel in ONE palette's colours. Where the game draws
- * the same texels through another palette as well (a second colour of the same
- * wall), the launcher writes that palette's view beside it as
- * "NAME_reference.pNN.png". Row 0 has none: it is the composite itself, since
- * every row without a file of its own falls back to it. Fills `out` and
- * returns 1 for .png, 2 for .dds, 0 when the row has no file or `whole` is not
- * a composite. */
-static int Loose_CompositeRow(const char* whole, int row, char* out, size_t outSize)
-{
-    static const char tail[] = "_reference.";
-    const char*       dot    = strrchr(whole, '.');
-    size_t            stemLen;
-    FILE*             f;
-
-    if (row < 1 || dot == NULL)
-        return 0;
-    stemLen = (size_t)(dot - whole);
-    if (stemLen < sizeof(tail) - 1 ||
-        memcmp(dot + 1 - (sizeof(tail) - 1), tail, sizeof(tail) - 1) != 0)
-        return 0;
-    snprintf(out, outSize, "%.*s.p%02d.dds", (int)stemLen, whole, row);
-    f = Loose_FOpen(out, "rb");
-    if (f != NULL) { fclose(f); return 2; }
-    snprintf(out, outSize, "%.*s.p%02d.png", (int)stemLen, whole, row);
-    f = Loose_FOpen(out, "rb");
-    if (f != NULL) { fclose(f); return 1; }
-    return 0;
-}
-
 /* True when ANY loose override form exists for a base disc path: the byte-
  * replace file itself, plus — for TIM reads only, mirroring the probe gate in
  * Fs_QueueTickRead — the whole-image {base}/{stem} .png/.dds and the {base}.p00
@@ -1499,30 +1470,7 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
                     else
                     {
                         extern void HiresOverride_PoolSlotSetLoose(int slotId);
-                        int rows = (haveClut && tim.crect != NULL) ? (int)clutRect.h : 1;
-                        int r;
-
                         HiresOverride_PoolSlotSetLoose(slotId);
-                        if (rows > HIRES_POOL_MAX_ROWS) rows = HIRES_POOL_MAX_ROWS;
-                        for (r = 1; r < rows; r++)
-                        {
-                            char           pr[192];
-                            int            form = Loose_CompositeRow(whole, r, pr, sizeof(pr));
-                            long           psz  = 0;
-                            unsigned char* pbuf = form ? PcFile_Slurp(pr, &psz) : NULL;
-
-                            if (pbuf == NULL) continue;
-                            /* The composite's material maps serve its other colours too. */
-                            HiresOverride_PbrBegin(whole);
-                            if (form == 2)
-                                HiresOverride_PoolSlotRegisterDdsKeyed(
-                                    slotId, r, pbuf, (size_t)psz, nativeW, nativeH, 0);
-                            else
-                                HiresOverride_PoolSlotLoosePngRow(
-                                    slotId, r, pbuf, (unsigned int)psz, nativeW, nativeH);
-                            HiresOverride_PbrEnd();
-                            free(pbuf);
-                        }
                     }
                 }
             }
@@ -1856,44 +1804,12 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
 
                         if (!relaid && !declined)
                         {
-                            char     rowPath[16][192];
-                            char     rowForm[16];
-                            unsigned ownRows = 0;
-                            int      r;
-
-                            for (r = 0; r < 16; r++)
-                            {
-                                rowForm[r] = (haveClut && r < rows)
-                                    ? (char)Loose_CompositeRow(whole, r, rowPath[r], sizeof(rowPath[r]))
-                                    : 0;
-                                if (rowForm[r]) ownRows |= 1u << r;
-                            }
                             HiresOverride_PbrBegin(whole);
                             looseHires = HiresOverride_RegisterLoosePngAllRows(
                                 whole, buf, (unsigned int)sz,
                                 (int)pixelRect.x, (int)pixelRect.y,
                                 (int)pixelRect.w, (int)pixelRect.h,
-                                cx, cy, rows, discBitDepth, ownRows) == 0;
-                            for (r = 1; r < rows && ownRows != 0; r++)
-                            {
-                                long           vsz  = 0;
-                                unsigned char* vbuf = rowForm[r] ? PcFile_Slurp(rowPath[r], &vsz) : NULL;
-
-                                if (vbuf == NULL) continue;
-                                if ((rowForm[r] == 2
-                                         ? HiresOverride_RegisterDdsKeyed(
-                                               rowPath[r], vbuf, (size_t)vsz,
-                                               (int)pixelRect.x, (int)pixelRect.y,
-                                               (int)pixelRect.w, (int)pixelRect.h,
-                                               cx, cy + r, discBitDepth, 0)
-                                         : HiresOverride_RegisterLoosePngRow(
-                                               rowPath[r], vbuf, (unsigned int)vsz,
-                                               (int)pixelRect.x, (int)pixelRect.y,
-                                               (int)pixelRect.w, (int)pixelRect.h,
-                                               cx, cy + r, discBitDepth)) == 0)
-                                    looseHires = 1;
-                                free(vbuf);
-                            }
+                                cx, cy, rows, discBitDepth) == 0;
                             HiresOverride_PbrEnd();
                         }
                         free(buf);

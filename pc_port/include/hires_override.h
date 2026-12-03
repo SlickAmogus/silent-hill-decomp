@@ -236,8 +236,7 @@ int  HiresOverride_RegisterLoosePngAllRows(const char* label,
                                            int targetVramX, int targetVramY,
                                            int targetVramW, int targetVramH,
                                            int targetClutX, int targetClutY,
-                                           int rows, int originalBitDepth,
-                                           unsigned skipRowMask);
+                                           int rows, int originalBitDepth);
 int  HiresOverride_RegisterRGBA(const char* label,
                                 const unsigned char* rgba, int w, int h,
                                 int targetVramX, int targetVramY,

@@ -60,83 +60,99 @@ namespace SilentHillPC_Launcher
         /// 1-20% band is. Kept in step with clut_tool.py's SHARED_WARN_PCT.</summary>
         public const double SharedWarnPct = 20.0;
 
-        /// <summary>A palette row gets a picture of its own beside the composite
-        /// (NAME_reference.pNN.png) when this many of the texels it samples are shown by the
-        /// composite in another colour AND sit wholly inside such texels (all four neighbours
-        /// too). That is a real second colouring of a region; the one-texel seams where two
-        /// neighbouring regions' polygons overlap never have an inside. Kept in step with
-        /// clut_tool.py's ROW_VARIANT_MIN_INNER.</summary>
-        public const int RowVariantMinInner = 4;
+        /// <summary>A piece gets a second file for a palette row (x0_y0_x1_y1.pNN.png) when
+        /// this many of the texels that row draws inside it are shown by the composite in
+        /// another colour AND sit wholly inside such texels (all four neighbours too). That is
+        /// a real second colouring of the object; the one-texel seams where two neighbouring
+        /// regions' polygons overlap never have an inside.</summary>
+        public const int PieceColourMinInner = 4;
 
-        /// <summary>Writes NAME_reference.pNN.png for every row past 0 that needs one: the
-        /// composite with that row's texels in that row's colours. Row 0 never needs one (it
-        /// wins every texel it samples). A sheet no model references passes prims null: the
-        /// game picks its palette in code, so every row that differs from row 0 gets its whole
-        /// decode. Stale files of rows that no longer need one are removed.</summary>
-        private static int WriteRowVariants(byte[] tim, byte[] comp, int[] rm, List<Prim> prims,
-                                            int W, int H, int clutRows, string outPng)
+        /// <summary>The game draws some objects in more than one colour: the same picture
+        /// through another palette row. The composite can show one. For each piece and each
+        /// row past 0 that draws it in colours the composite does not show, writes
+        /// NAME/x0_y0_x1_y1.pNN.png: the piece as that row draws it. The game gives it to the
+        /// polygons of that row and the plain piece, or the page, to the rest. A polygon
+        /// belongs to the smallest piece that holds it, as in the game. Row 0 never needs
+        /// one: it wins every texel it samples. Returns how many were written.</summary>
+        private static int WritePieceColours(byte[] tim, byte[] comp, int[] rm, List<Prim> prims,
+                                             int W, int H, int clutRows, string outPng)
         {
-            int made = 0;
-            string stem = outPng.Substring(0, outPng.Length - Path.GetExtension(outPng).Length);
+            List<int[]> rects = PieceRects(prims, W, H);
+            string name = Path.GetFileNameWithoutExtension(outPng);
+            if (name.EndsWith("_reference", StringComparison.OrdinalIgnoreCase))
+                name = name.Substring(0, name.Length - "_reference".Length);
+            string dir = Path.Combine(Path.GetDirectoryName(outPng) ?? "", name);
+            var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             int rows = Math.Min(clutRows, HiresPoolMaxRows);
-            var one = new List<Prim>();
             var wrong = new bool[W * H];
-            for (int r = 1; r < HiresPoolMaxRows; r++)
+            for (int r = 1; r < rows && rects.Count > 0; r++)
             {
-                string path = stem + ".p" + r.ToString("00") + ".png";
-                byte[] rr = null;
-                int[] plane = null;
-                bool need = false;
-                if (r < rows)
+                var byRect = new SortedDictionary<int, List<Prim>>();
+                for (int i = 0; i < prims.Count; i++)
                 {
-                    int rw, rh, rc;
-                    string e;
-                    if (!TimConverter.DecodeToRgba(tim, r, out rr, out rw, out rh, out rc, out e)) rr = null;
-                }
-                if (rr != null && prims == null)
-                {
-                    for (int i = 0; i < W * H * 4 && !need; i++) need = rr[i] != comp[i];
-                }
-                else if (rr != null)
-                {
-                    one.Clear();
-                    for (int i = 0; i < prims.Count; i++) if (prims[i].Row == r) one.Add(prims[i]);
-                    if (one.Count > 0)
+                    Prim p = prims[i];
+                    if (p.Row != r) continue;
+                    int x0 = Math.Min(Math.Min(p.U0, p.U1), p.U2), x1 = Math.Max(Math.Max(p.U0, p.U1), p.U2);
+                    int y0 = Math.Min(Math.Min(p.V0, p.V1), p.V2), y1 = Math.Max(Math.Max(p.V0, p.V1), p.V2);
+                    if (!p.Tri)
                     {
-                        int clamped;
-                        plane = BuildRowMap(one, W, H, 0, out clamped);
-                        for (int i = 0; i < W * H; i++)
-                            wrong[i] = plane[i] >= 0 && rm[i] != r &&
-                                       (rr[i * 4] != comp[i * 4] || rr[i * 4 + 1] != comp[i * 4 + 1] ||
-                                        rr[i * 4 + 2] != comp[i * 4 + 2] || rr[i * 4 + 3] != comp[i * 4 + 3]);
-                        int inner = 0;
-                        for (int y = 1; y < H - 1 && inner < RowVariantMinInner; y++)
-                            for (int x = 1; x < W - 1; x++)
-                            {
-                                int i = y * W + x;
-                                if (wrong[i] && wrong[i - 1] && wrong[i + 1] && wrong[i - W] && wrong[i + W]) inner++;
-                            }
-                        need = inner >= RowVariantMinInner;
+                        x0 = Math.Min(x0, p.U3); x1 = Math.Max(x1, p.U3);
+                        y0 = Math.Min(y0, p.V3); y1 = Math.Max(y1, p.V3);
                     }
+                    int best = -1, bestArea = 0;
+                    for (int k = 0; k < rects.Count; k++)
+                    {
+                        int[] q = rects[k];
+                        if (x0 < q[0] || y0 < q[1] || x1 > q[2] + 1 || y1 > q[3] + 1) continue;
+                        int area = (q[2] - q[0] + 1) * (q[3] - q[1] + 1);
+                        if (best < 0 || area < bestArea) { best = k; bestArea = area; }
+                    }
+                    if (best < 0) continue;
+                    List<Prim> l;
+                    if (!byRect.TryGetValue(best, out l)) { l = new List<Prim>(); byRect[best] = l; }
+                    l.Add(p);
                 }
-                if (!need)
+                if (byRect.Count == 0) continue;
+                byte[] rr;
+                int rw, rh, rc;
+                string e;
+                if (!TimConverter.DecodeToRgba(tim, r, out rr, out rw, out rh, out rc, out e)) continue;
+                foreach (var kv in byRect)
                 {
-                    if (File.Exists(path)) File.Delete(path);
-                    continue;
-                }
-                byte[] img;
-                if (prims == null) img = rr;
-                else
-                {
-                    img = (byte[])comp.Clone();
+                    int clamped;
+                    int[] plane = BuildRowMap(kv.Value, W, H, 0, out clamped);
+                    int[] q = rects[kv.Key];
+                    int inner = 0;
                     for (int i = 0; i < W * H; i++)
-                        if (plane[i] >= 0) Buffer.BlockCopy(rr, i * 4, img, i * 4, 4);
+                        wrong[i] = plane[i] >= 0 && rm[i] != r &&
+                                   (rr[i * 4] != comp[i * 4] || rr[i * 4 + 1] != comp[i * 4 + 1] ||
+                                    rr[i * 4 + 2] != comp[i * 4 + 2] || rr[i * 4 + 3] != comp[i * 4 + 3]);
+                    for (int y = 1; y < H - 1 && inner < PieceColourMinInner; y++)
+                        for (int x = 1; x < W - 1; x++)
+                        {
+                            int i = y * W + x;
+                            if (wrong[i] && wrong[i - 1] && wrong[i + 1] && wrong[i - W] && wrong[i + W]) inner++;
+                        }
+                    if (inner < PieceColourMinInner) continue;
+                    int pw = q[2] - q[0] + 1, ph = q[3] - q[1] + 1;
+                    var cut = new byte[pw * ph * 4];
+                    for (int y = 0; y < ph; y++)
+                        for (int x = 0; x < pw; x++)
+                        {
+                            int i = (q[1] + y) * W + q[0] + x;
+                            Buffer.BlockCopy(plane[i] >= 0 ? rr : comp, i * 4, cut, (y * pw + x) * 4, 4);
+                        }
+                    Directory.CreateDirectory(dir);
+                    string file = q[0] + "_" + q[1] + "_" + q[2] + "_" + q[3] + ".p" + r.ToString("00") + ".png";
+                    using (var bmp = RgbaToBitmap(cut, pw, ph))
+                        bmp.Save(Path.Combine(dir, file), ImageFormat.Png);
+                    written.Add(file);
                 }
-                using (var bmp = RgbaToBitmap(img, W, H))
-                    bmp.Save(path, ImageFormat.Png);
-                made++;
             }
-            return made;
+            if (Directory.Exists(dir))
+                foreach (string f in Directory.GetFiles(dir, "*.p??.png"))
+                    if (!written.Contains(Path.GetFileName(f))) File.Delete(f);
+            return written.Count;
         }
 
         private const int LmMagic   = 0x30;   // '0'
@@ -984,7 +1000,7 @@ namespace SilentHillPC_Launcher
             public int ClampedPrims;
             public int OutOfRangeTexels;
             public string Kind;                 // "composite" | "flat" | "flat-multirow"
-            public int RowVariants;             // NAME_reference.pNN.png files written beside it
+            public int RowVariants;             // NAME/x0_y0_x1_y1.pNN.png: pieces in a second colour
             public int SharedTexels;            // painted texels MORE THAN ONE palette row samples
             public int SharedBase;              // painted texels the share is measured over
             public readonly List<int> Rows = new List<int>();
@@ -1049,7 +1065,7 @@ namespace SilentHillPC_Launcher
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             using (var bmp = RgbaToBitmap(comp, W, H))
                 bmp.Save(outPng, ImageFormat.Png);
-            res.RowVariants = WriteRowVariants(tim, comp, rm, prims, W, H, clutRows, outPng);
+            res.RowVariants = WritePieceColours(tim, comp, rm, prims, W, H, clutRows, outPng);
             if (CutPieces) res.Pieces = WritePieces(comp, W, H, prims, outPng);
             return res;
         }
@@ -1183,7 +1199,6 @@ namespace SilentHillPC_Launcher
                 Path = outPng, Width = W, Height = H, Covered = W * H, Total = W * H,
                 ClutRows = clutRows, Kind = clutRows <= 1 ? "flat" : "flat-multirow"
             };
-            res.RowVariants = WriteRowVariants(tim, rgba, null, null, W, H, clutRows, outPng);
             res.Rows.Add(0);
             return res;
         }
