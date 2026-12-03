@@ -44,22 +44,21 @@ The example is the hospital's double door.
 1. Start the game and walk to the object.
 2. Open the console (the `~` key), type `texturetool` and press Enter. The camera
    becomes a free camera with a pointer.
-3. Click the object. A panel shows the whole texture it is in, as the game draws it,
-   with the object you clicked framed in yellow.
-4. Press **U**. The texture is saved as its composite:
-   `gamedata/texturetool/BG/HP1F012_reference.png`.
+3. Click the object. A panel shows the whole object's picture, the texture it is in and
+   a `piece` line, for example `0_160_47_255`.
+4. Press **U**. The picture is saved as
+   `gamedata/texturetool/BG/HP1F012/0_160_47_255.png`.
 5. Edit or upscale that file in any image editor, at any size. Keep the file name.
 6. Make its maps if you want them, named after it:
-   `HP1F012_reference_n.png`, `HP1F012_reference_r.png`, `HP1F012_reference_m.png`,
-   `HP1F012_reference_h.png`.
-7. Copy them to the same folder under `gamedata/load/`:
+   `0_160_47_255_n.png`, `0_160_47_255_r.png`, `0_160_47_255_m.png`, `0_160_47_255_h.png`.
+7. Copy them to the same folders under `gamedata/load/`:
 
    ```
-   gamedata/load/BG/HP1F012_reference.png
-   gamedata/load/BG/HP1F012_reference_n.png
-   gamedata/load/BG/HP1F012_reference_r.png
-   gamedata/load/BG/HP1F012_reference_m.png
-   gamedata/load/BG/HP1F012_reference_h.png
+   gamedata/load/BG/HP1F012/0_160_47_255.png
+   gamedata/load/BG/HP1F012/0_160_47_255_n.png
+   gamedata/load/BG/HP1F012/0_160_47_255_r.png
+   gamedata/load/BG/HP1F012/0_160_47_255_m.png
+   gamedata/load/BG/HP1F012/0_160_47_255_h.png
    ```
 
 8. Leave the room and come back (or reload the save). The files are read when the room's
@@ -67,26 +66,18 @@ The example is the hospital's double door.
 
 ## 3. Where a replacement goes
 
-A disc texture is a `.TIM` file. **The composite is the form to use**: one image per
-texture, showing every object on it in the colours the game draws it with. It is what
-the texture tool saves and what the launcher's extraction writes.
+A disc texture is a `.TIM` file. There are three ways to replace what it draws, from the
+most precise to the broadest.
 
 | Form | File | Replaces |
 |---|---|---|
-| Composite | `BG/HP1F012_reference.png` | The whole texture. The one image to edit. |
-| Piece | `BG/HP1F012/0_160_47_255.png` | One object of the page alone. See section 4. |
+| Piece | `BG/HP1F012/0_160_47_255.png` | One object of the page. See section 4. |
 | Palette row | `BG/HP1F012.TIM.p03.png` | The whole page as drawn through one palette. |
+| Whole texture | `BG/HP1F012.TIM.png` | The whole page, every palette. |
 
-The disc stores a texture as one picture and up to 16 palettes, and draws each object
-through one of them. A composite already has each object in its own palette's colours.
-Where the game draws the same object through a second palette (the same wall in another
-colour in the next room), it works the second colour out itself: for each texel it adds
-the difference between the two palettes to your image. You never paint an object twice.
-A composite whose colours no longer resemble the disc's at all (a repaint) is drawn as it
-is, in one colour for every palette.
-
-The piece and palette row forms still load and come before the composite, for the rare
-case that needs them. None of the tools write them unless asked.
+Most map textures are pages that hold many unrelated pictures and are drawn through
+several palettes, so **pieces are the form to use for map surfaces**. The palette row and
+whole-texture forms suit characters, items and single-picture textures.
 
 A replacement may be any size. The game scales it over the original's area, so a 4x
 image is simply four times the detail.
@@ -104,9 +95,8 @@ gamedata/load/BG/HP1F012/0_160_47_255.png      the double door
 gamedata/load/BG/HP1F012/64_16_95_79.png       the clock
 ```
 
-You do not work the rectangles out by hand. The texture tool (section 6) shows the
-rectangle of the object you click, and the launcher's extraction (section 7) writes the
-files already named when its box to cut pieces is ticked.
+You do not work the rectangles out by hand. The texture tool (section 6) and the
+launcher's extraction (section 7) write the files already named.
 
 **How the tools decide what one object is.** The game keeps each door, cabinet or sign
 as a mesh of its own inside a room. A piece is everything one such mesh draws from the
@@ -219,20 +209,22 @@ it mirror a little more evenly, which reads as a dull pane.
 
 `texturetool` in the console (the `~` key). The same command closes it.
 
-- **Click** a surface to select it. The panel shows the whole texture as the game draws
-  it (the composite), with the object you clicked framed in yellow, and the texture name.
+- **Click** a surface to select it. The panel shows the object's whole picture, the
+  texture name, the palette row, and its `piece` rectangle.
 - **U** saves it under `gamedata/texturetool/`, laid out like `gamedata/load/`:
-  - `<FOLDER>/<NAME>_reference.png`: the composite. This is the file to edit, and the
-    only image the tool writes.
-  - `<FOLDER>/<NAME>.txt`: a note listing the objects you clicked, as rectangles.
+  - `<FOLDER>/<NAME>/<rectangle>.png`: the object's piece. This is the file to edit.
+  - `<FOLDER>/<NAME>.TIM.pNN.png`: the whole page through the clicked palette.
+  - `<FOLDER>/<NAME>_reference.png`: the whole page with every picture in the palette
+    the game draws it with. Written when the game still holds the disc art.
+  - a `.txt` note listing what you clicked.
 - **I** copies the picture, **P** pastes the copied picture over the selected one, to
   try a look without leaving the game. **O** shows the original again.
 - **Backspace** undoes every paste.
 - **L** writes the selection to the log.
 
-The composite holds what the loaded rooms draw. A texel nothing nearby draws is shown in
-the first palette. The launcher's extraction reads every model on the disc instead, so
-its composite of the same texture can differ in such corners.
+Open the tool before walking into the rooms you want to work on if you can: textures
+loaded after it was first opened keep their original art in memory, which gives the
+cleanest saves. A texture loaded earlier is still saved, cut from what is on screen.
 
 A texture whose original art is still in memory is saved as that original, even with a
 replacement showing, so the saved piece is a clean starting point. One loaded before the

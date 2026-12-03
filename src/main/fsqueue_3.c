@@ -1457,9 +1457,6 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
                     {
                         SH_DBG("[POOLTEX] slot %d: loose replacement %s", slotId, whole);
                         HiresOverride_PbrBegin(whole);
-                        HiresOverride_PoolSlotAutoRowsSource(
-                            (const unsigned char*)entry->externalData,
-                            (unsigned int)ALIGN(entry->info->blockCount * FS_BLOCK_SIZE, FS_SECTOR_SIZE));
                         registered = HiresOverride_PoolSlotRegister(
                             slotId, lbuf, (unsigned int)lsz, nativeW, nativeH) == 0;
                         HiresOverride_PbrEnd();

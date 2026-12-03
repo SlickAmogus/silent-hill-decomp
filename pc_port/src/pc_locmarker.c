@@ -96,73 +96,6 @@ int Pc_LocMarker_Hud(const char** name, const char** rows, int maxRows, const un
     return (s_hudSerial << 5) | i;
 }
 
-/* One palette row of a pool texture at the page's own size: the disc art where
- * it is kept, else the row as it is drawn when that is still the disc's. */
-static unsigned char* TexTool_RowRGBA(int slot, int row, int* w, int* h)
-{
-    int            dw = 0, dh = 0, nW = 0, nH = 0;
-    unsigned char* px = TexPackLazy_NativeRowRGBA(slot, row, w, h);
-
-    if (px != NULL)
-        return px;
-    px = HiresOverride_PoolRowReadRGBA(slot, row, &dw, &dh, &nW, &nH);
-    if (px != NULL && dw == nW && dh == nH)
-    {
-        *w = dw;
-        *h = dh;
-        return px;
-    }
-    free(px);
-    return NULL;
-}
-
-/* The composite of a pool texture, for the caller to free: the whole page with
- * every texel in the palette the game draws it with, which is the one image a
- * replacement is made from. A page that is already a replacement is that
- * image, at its own size. Texels no loaded polygon draws take row 0. */
-static unsigned char* TexTool_Composite(int slot, int* outW, int* outH)
-{
-    int            w = 0, h = 0, nW = 0, nH = 0, row, i;
-    unsigned char* comp = TexTool_RowRGBA(slot, 0, &w, &h);
-    unsigned char* map;
-
-    if (comp == NULL)
-    {
-        comp = HiresOverride_PoolRowReadRGBA(slot, 0, &w, &h, &nW, &nH);
-        *outW = w;
-        *outH = h;
-        return comp;
-    }
-    map = (unsigned char*)calloc((size_t)w * (size_t)h, 1);
-    if (map != NULL && Pc_Rt_TextureRowMap(slot, map, w, h) > 0)
-    {
-        for (row = 1; row < HIRES_POOL_MAX_ROWS; row++)
-        {
-            int            rw = 0, rh = 0, any = 0;
-            unsigned char* rowPx;
-
-            for (i = 0; i < w * h && !any; i++)
-                any = (map[i] == row + 1);
-            if (!any)
-                continue;
-            rowPx = TexTool_RowRGBA(slot, row, &rw, &rh);
-            if (rowPx != NULL && rw == w && rh == h)
-            {
-                for (i = 0; i < w * h; i++)
-                {
-                    if (map[i] == row + 1)
-                        memcpy(&comp[i * 4], &rowPx[i * 4], 4);
-                }
-            }
-            free(rowPx);
-        }
-    }
-    free(map);
-    *outW = w;
-    *outH = h;
-    return comp;
-}
-
 /* The picked texture out of VRAM, through its palette, as the PS1 decodes it. */
 static void LocMarker_HudImage(const PsyXPickResult* r)
 {
@@ -184,54 +117,30 @@ static void LocMarker_HudImage(const PsyXPickResult* r)
     s_hudH = r->uvHi[1] - r->uvLo[1] + 1;
     if (r->pool || (r->clut & 0x8000))
     {
+        const int* pc = (r == &s_sel && s_selSlot >= 0) ? s_selPiece : NULL;
+        const int  lo[2] = { pc ? pc[0] : r->uvLo[0], pc ? pc[1] : r->uvLo[1] };
+        const int  hi[2] = { pc ? pc[2] : r->uvHi[0], pc ? pc[3] : r->uvHi[1] };
+
         extern int HiresOverride_PoolSlotPeek(int clutWord, unsigned* outGlTexture, int* outNativeW, int* outNativeH,
                                               unsigned* outStamp);
         unsigned   stamp = 0;
         int        nW = 0, nH = 0;
 
-        /* The selection: the whole composite, the object that was clicked
-         * framed in it. */
-        if (r == &s_sel && s_selSlot >= 0)
-        {
-            int cw = 0, ch = 0;
-
-            s_hudImage = TexTool_Composite(s_selSlot, &cw, &ch);
-            if (s_hudImage != NULL && cw > 0 && ch > 0 &&
-                HiresOverride_PoolSlotPeek(r->clut, &s_hudGlTex, &nW, &nH, &stamp) && nW > 0 && nH > 0)
-            {
-                const int x0 = s_selPiece[0] * cw / nW, y0 = s_selPiece[1] * ch / nH;
-                int       x1 = (s_selPiece[2] + 1) * cw / nW - 1, y1 = (s_selPiece[3] + 1) * ch / nH - 1;
-                const int t  = (cw / nW > 1) ? cw / nW : 1;
-                int       x, y;
-
-                if (x1 >= cw) x1 = cw - 1;
-                if (y1 >= ch) y1 = ch - 1;
-                for (y = y0; y <= y1; y++)
-                {
-                    for (x = x0; x <= x1; x++)
-                    {
-                        if (x - x0 < t || x1 - x < t || y - y0 < t || y1 - y < t)
-                        {
-                            unsigned char* px = &s_hudImage[((size_t)y * cw + x) * 4];
-
-                            px[0] = 255; px[1] = 220; px[2] = 0; px[3] = 255;
-                        }
-                    }
-                }
-                s_hudGlTex = 0;
-                s_hudW     = cw;
-                s_hudH     = ch;
-                return;
-            }
-            free(s_hudImage);
-            s_hudImage = NULL;
-        }
         if (HiresOverride_PoolSlotPeek(r->clut, &s_hudGlTex, &nW, &nH, &stamp) && nW > 0 && nH > 0)
         {
-            s_hudGlUv[0] = s_hudGlUv[1] = 0.0f;
-            s_hudGlUv[2] = s_hudGlUv[3] = 1.0f;
-            s_hudW = nW;
-            s_hudH = nH;
+            s_hudW       = hi[0] - lo[0] + 1;
+            s_hudH       = hi[1] - lo[1] + 1;
+            s_hudGlUv[0] = (float)lo[0] / (float)nW;
+            s_hudGlUv[1] = (float)lo[1] / (float)nH;
+            s_hudGlUv[2] = (float)(hi[0] + 1) / (float)nW;
+            s_hudGlUv[3] = (float)(hi[1] + 1) / (float)nH;
+            if (s_hudGlUv[2] > 1.0f || s_hudGlUv[3] > 1.0f)
+            {
+                s_hudGlUv[0] = s_hudGlUv[1] = 0.0f;
+                s_hudGlUv[2] = s_hudGlUv[3] = 1.0f;
+                s_hudW = nW;
+                s_hudH = nH;
+            }
             return;
         }
         s_hudGlTex = 0;
@@ -453,8 +362,8 @@ static void TexTool_HudBuild(void)
         snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "palette\t0x%04X", r->clut);
         snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "uv\t(%d,%d)-(%d,%d)", r->uvLo[0], r->uvLo[1], r->uvHi[0], r->uvHi[1]);
         if (s_selSlot >= 0)
-            snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "object\t%d,%d - %d,%d (framed)", s_selPiece[0], s_selPiece[1],
-                     s_selPiece[2], s_selPiece[3]);
+            snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "piece\t%d_%d_%d_%d", s_selPiece[0], s_selPiece[1], s_selPiece[2],
+                     s_selPiece[3]);
     }
     else if (textured)
     {
@@ -487,7 +396,7 @@ static void TexTool_HudBuild(void)
     snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), " \t ");
     if (textured)
     {
-        snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "U\tsave the composite to gamedata/texturetool");
+        snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "U\tsave it to gamedata/texturetool");
         snprintf(s_hudRows[n++], sizeof(s_hudRows[0]), "I\tcopy this picture");
         if (s_selSlot >= 0)
         {
@@ -622,9 +531,10 @@ static unsigned char* TexTool_SelectedPicture(int* outW, int* outH)
     return out;
 }
 
-/* U. A pool texture is saved as its composite, under the name a loose
- * replacement takes (gamedata/load/<folder>/<NAME>_reference.png): the one
- * image the texture is replaced by. The note file lists the objects clicked. */
+/* U. A pool texture is saved whole, as the file a loose replacement takes
+ * (gamedata/load/<folder>/<NAME.TIM>.pNN.png): its disc art, and beside it the
+ * replacement when one is drawn. The note file names the picture clicked,
+ * since the file is a page of several. */
 static void TexTool_Save(void)
 {
     extern int Pc_LooseFolderForName(const char* timName, char* outFolder, size_t outFolderSize);
@@ -632,11 +542,13 @@ static void TexTool_Save(void)
 
     if (s_selSlot >= 0)
     {
-        char           tim[24], folder[16], stem[24], composite[256];
+        char           tim[24], folder[16], base[256];
+        char           composite[256] = "";
+        char           piece[256] = "";
         const char*    kept = TexPackLazy_SlotName(s_selSlot);
-        int            w = 0, h = 0;
-        unsigned char* comp;
-        char*          dot;
+        int            w = 0, h = 0, dw = 0, dh = 0, nW = 0, nH = 0, wrote = 0;
+        unsigned char* native;
+        unsigned char* drawn;
         FILE*          f;
 
         if (kept[0] != '\0')
@@ -647,22 +559,142 @@ static void TexTool_Save(void)
             snprintf(tim, sizeof(tim), "slot%03d", s_selSlot);
         if (!Pc_LooseFolderForName(tim, folder, sizeof(folder)))
             snprintf(folder, sizeof(folder), "UNKNOWN");
-        snprintf(stem, sizeof(stem), "%s", tim);
-        dot = strrchr(stem, '.');
-        if (dot != NULL)
-            *dot = '\0';
-        snprintf(composite, sizeof(composite), "gamedata/texturetool/%s/%s_reference.png", folder, stem);
+        snprintf(base, sizeof(base), "gamedata/texturetool/%s/%s.p%02d", folder, tim, s_selSlotRow);
 
-        comp = TexTool_Composite(s_selSlot, &w, &h);
-        if (comp == NULL || !TexTool_WritePng(composite, comp, w, h))
+        native = TexPackLazy_NativeRowRGBA(s_selSlot, s_selSlotRow, &w, &h);
+        drawn  = HiresOverride_PoolRowReadRGBA(s_selSlot, s_selSlotRow, &dw, &dh, &nW, &nH);
+        if (native != NULL)
         {
-            free(comp);
+            snprintf(path, sizeof(path), "%s.png", base);
+            wrote += TexTool_WritePng(path, native, w, h);
+            if (drawn != NULL && (dw != w || dh != h || HiresOverride_ToolSwapActive(s_selSlot, s_selSlotRow)))
+            {
+                snprintf(path, sizeof(path), "%s.replacement.png", base);
+                wrote += TexTool_WritePng(path, drawn, dw, dh);
+            }
+        }
+        else if (drawn != NULL)
+        {
+            snprintf(path, sizeof(path), "%s.png", base);
+            wrote += TexTool_WritePng(path, drawn, dw, dh);
+        }
+        /* The composite: every texel in the palette the game draws it with,
+         * which is the one file a texture pack or a loose replacement wants
+         * (NAME_reference.png). Texels no loaded polygon draws take row 0. */
+        if (native != NULL)
+        {
+            unsigned char* map = (unsigned char*)calloc((size_t)w * (size_t)h, 1);
+            int            row, used = 0, i;
+
+            if (map != NULL && Pc_Rt_TextureRowMap(s_selSlot, map, w, h) > 0)
+            {
+                unsigned char* comp = TexPackLazy_NativeRowRGBA(s_selSlot, 0, &dw, &dh);
+
+                for (row = 1; comp != NULL && row < HIRES_POOL_MAX_ROWS; row++)
+                {
+                    int            rw = 0, rh = 0, any = 0;
+                    unsigned char* rowPx;
+
+                    for (i = 0; i < w * h && !any; i++)
+                        any = (map[i] == row + 1);
+                    if (!any)
+                        continue;
+                    rowPx = TexPackLazy_NativeRowRGBA(s_selSlot, row, &rw, &rh);
+                    if (rowPx != NULL && rw == w && rh == h && dw == w && dh == h)
+                    {
+                        for (i = 0; i < w * h; i++)
+                        {
+                            if (map[i] == row + 1)
+                                memcpy(&comp[i * 4], &rowPx[i * 4], 4);
+                        }
+                        used++;
+                    }
+                    free(rowPx);
+                }
+                if (comp != NULL)
+                {
+                    char stem[24];
+                    char* dot;
+
+                    snprintf(stem, sizeof(stem), "%s", tim);
+                    dot = strrchr(stem, '.');
+                    if (dot != NULL)
+                        *dot = '\0';
+                    snprintf(composite, sizeof(composite), "gamedata/texturetool/%s/%s_reference.png", folder, stem);
+                    if (!TexTool_WritePng(composite, comp, w, h))
+                        composite[0] = '\0';
+
+                    /* The picture alone, cut out of the composite: the whole of
+                     * it, however many polygons draw it. In a folder named
+                     * after the texture, it is the file that replaces just this
+                     * picture (gamedata/load/<folder>/<NAME>/). */
+                    {
+                        int            rect[4] = { s_selPiece[0], s_selPiece[1], s_selPiece[2], s_selPiece[3] };
+                        int            pw, ph, y;
+                        unsigned char* cut;
+
+                        if (rect[2] >= w) rect[2] = w - 1;
+                        if (rect[3] >= h) rect[3] = h - 1;
+                        pw  = rect[2] - rect[0] + 1;
+                        ph  = rect[3] - rect[1] + 1;
+                        cut = (pw > 0 && ph > 0) ? (unsigned char*)malloc((size_t)pw * (size_t)ph * 4) : NULL;
+                        if (cut != NULL)
+                        {
+                            for (y = 0; y < ph; y++)
+                                memcpy(&cut[(size_t)y * pw * 4], &comp[((size_t)(rect[1] + y) * w + rect[0]) * 4], (size_t)pw * 4);
+                            snprintf(piece, sizeof(piece), "gamedata/texturetool/%s/%s/%d_%d_%d_%d.png", folder, stem, rect[0],
+                                     rect[1], rect[2], rect[3]);
+                            if (!TexTool_WritePng(piece, cut, pw, ph))
+                                piece[0] = '\0';
+                            free(cut);
+                        }
+                    }
+                    free(comp);
+                }
+                (void)used;
+            }
+            free(map);
+        }
+        /* A texture loaded before the tool was first opened has no disc art
+         * held, and so no composite: its piece is cut from the row as it is
+         * drawn, in the palette that was clicked. */
+        if (piece[0] == '\0' && drawn != NULL && nW > 0 && nH > 0)
+        {
+            const int      x0 = s_selPiece[0] * dw / nW, y0 = s_selPiece[1] * dh / nH;
+            int            x1 = (s_selPiece[2] + 1) * dw / nW, y1 = (s_selPiece[3] + 1) * dh / nH, y;
+            unsigned char* cut;
+            char           stem[24];
+            char*          dot;
+
+            if (x1 > dw) x1 = dw;
+            if (y1 > dh) y1 = dh;
+            cut = (x1 > x0 && y1 > y0) ? (unsigned char*)malloc((size_t)(x1 - x0) * (size_t)(y1 - y0) * 4) : NULL;
+            if (cut != NULL)
+            {
+                for (y = y0; y < y1; y++)
+                    memcpy(&cut[(size_t)(y - y0) * (size_t)(x1 - x0) * 4], &drawn[((size_t)y * dw + x0) * 4], (size_t)(x1 - x0) * 4);
+                snprintf(stem, sizeof(stem), "%s", tim);
+                dot = strrchr(stem, '.');
+                if (dot != NULL)
+                    *dot = '\0';
+                snprintf(piece, sizeof(piece), "gamedata/texturetool/%s/%s/%d_%d_%d_%d.png", folder, stem, s_selPiece[0],
+                         s_selPiece[1], s_selPiece[2], s_selPiece[3]);
+                if (TexTool_WritePng(piece, cut, x1 - x0, y1 - y0))
+                    wrote++;
+                else
+                    piece[0] = '\0';
+                free(cut);
+            }
+        }
+        free(native);
+        free(drawn);
+        if (wrote == 0)
+        {
             TexTool_Toast("could not save %s", tim);
             return;
         }
-        free(comp);
 
-        snprintf(path, sizeof(path), "gamedata/texturetool/%s/%s.txt", folder, stem);
+        snprintf(path, sizeof(path), "%s.txt", base);
         f = fopen(path, "rb");
         if (f != NULL)
         {
@@ -674,27 +706,42 @@ static void TexTool_Save(void)
             f = fopen(path, "w");
             if (f != NULL)
             {
-                fprintf(f, "%s_reference.png is the composite of %s: the whole texture, every object on it in the\n", stem, tim);
-                fprintf(f, "colours the game draws it with. It is the one image to edit. Put the edited file, at any\n");
-                fprintf(f, "size, in gamedata/load/%s/ under the same name. Where the game draws an object in a\n", folder);
-                fprintf(f, "second colour it works that colour out from this image.\n");
-                fprintf(f, "Its maps go beside it as %s_reference_n.png (normal), %s_reference_orm.png (occlusion,\n", stem, stem);
-                fprintf(f, "roughness, metal) and %s_reference_h.png (height).\n", stem);
-                fprintf(f, "Each line below is an object that was clicked, as its texel rectangle\n");
-                fprintf(f, "(left,top,right,bottom) at the game's own size.\n\n");
+                fprintf(f, "%s, palette row %d, %dx%d texels.\n", tim, s_selSlotRow, nW, nH);
+                fprintf(f, "The file is a page that can hold several pictures; each line below is one that was\n");
+                fprintf(f, "clicked, as its texel rectangle (left,top,right,bottom) at the size above.\n");
+                fprintf(f, "The folder beside this note holds each picture you saved, alone, named by its rectangle.\n");
+                fprintf(f, "To replace one picture, put its edited .png (any size) in a folder of the same name under\n");
+                fprintf(f, "gamedata/load/%s/, with its maps beside it as <rectangle>_n.png and <rectangle>_orm.png.\n", folder);
+                fprintf(f, "The _reference.png beside this note is the composite: the whole page with every picture\n");
+                fprintf(f, "in the palette the game draws it with. Edit that one and put it in gamedata/load/%s/\n", folder);
+                fprintf(f, "under the same name; it may be any size, the rectangles scale with it. Its maps go beside\n");
+                fprintf(f, "it as ..._reference_n.png (normal) and ..._reference_orm.png (occlusion, roughness, metal).\n");
+                fprintf(f, "The .pNN.png files are single palette rows, for replacing one palette alone.\n\n");
             }
         }
         if (f != NULL)
         {
-            fprintf(f, "object %d,%d,%d,%d   %s room %d", s_selPiece[0], s_selPiece[1], s_selPiece[2], s_selPiece[3],
+            fprintf(f, "picture %d,%d,%d,%d   %s room %d", s_sel.uvLo[0], s_sel.uvLo[1], s_sel.uvHi[0], s_sel.uvHi[1],
                     MapRegistry_GetName(g_CurrentMapIdx), (int)g_SavegamePtr->mapRoomIdx);
             if (s_selExact[0] != '\0')
                 fprintf(f, "   rt_materials: %s 0.6", s_selExact);
             fprintf(f, "\n");
             fclose(f);
         }
-        SH_DBG_ECHO("[TEXTOOL] saved the composite %s (%dx%d)", composite, w, h);
-        TexTool_Toast("saved %s", composite);
+        SH_DBG_ECHO("[TEXTOOL] saved %s.png%s", base, native == NULL ? " (as drawn: the disc art of this texture is not kept)" : "");
+        if (composite[0] != '\0')
+            SH_DBG_ECHO("[TEXTOOL] saved the composite %s", composite);
+        if (piece[0] != '\0')
+        {
+            SH_DBG_ECHO("[TEXTOOL] saved the picture %s", piece);
+            TexTool_Toast("saved %s", piece);
+        }
+        else
+        {
+            if (composite[0] == '\0')
+                snprintf(composite, sizeof(composite), "%s.png", base);
+            TexTool_Toast("saved %s", composite);
+        }
         return;
     }
 

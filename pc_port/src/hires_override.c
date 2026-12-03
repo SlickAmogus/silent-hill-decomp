@@ -1205,277 +1205,13 @@ int HiresOverride_RegisterFromTim(const char* timPath,
     return 0;
 }
 
-/* ---- An object's other colours, from one composite ------------------------
- * A composite (NAME_reference.png) shows every texel through one palette row,
- * but the game draws some objects through a second row too: the same wall in
- * another colour in the next room. Nobody has to paint that twice. For a
- * polygon of row R the shader adds, per texel, (the disc's colour through R)
- * minus (the disc's colour the composite was made from), so the replacement
- * keeps its detail and takes the other palette's colour. Where the composite
- * already shows row R the difference is zero. Which disc colour a texel was
- * made from is read off the composite itself: the palette row whose colour
- * for that texel's index lies nearest. */
-#define AUTOROW_NEAR  72 /* a texel further than this from every row's colour was repainted: left alone */
-#define AUTOROW_SAME  18 /* row R within this of the nearest row: the composite already shows R */
-
-typedef struct
-{
-    unsigned char*  tim;      /* the disc TIM (indices and palettes) */
-    unsigned int    timSize;
-    unsigned char*  seen;     /* the composite at the page's own size, RGBA */
-    unsigned short* nearWord; /* the palette colour each texel was made from; built on first use */
-    unsigned short* nearDist;
-    int             w, h, rows;
-    GLuint          tex[HIRES_POOL_MAX_ROWS];
-    unsigned char   state[HIRES_POOL_MAX_ROWS]; /* 0 not asked yet, 1 nothing to add, 2 tex */
-} AutoRows;
-
-static AutoRows*            g_autoRows[HIRES_POOL_SLOT_MAX];
-static const unsigned char* g_autoRowsTim     = NULL;
-static unsigned int         g_autoRowsTimSize = 0;
-extern unsigned int         g_PsxPoolRowDeltaOut;
-
-static void autorows_free(int slotId)
-{
-    AutoRows* a = g_autoRows[slotId];
-    int       r;
-
-    if (a == NULL)
-        return;
-    for (r = 0; r < HIRES_POOL_MAX_ROWS; r++)
-    {
-        if (a->tex[r] != 0)
-            glDeleteTextures(1, &a->tex[r]);
-    }
-    free(a->tim);
-    free(a->seen);
-    free(a->nearWord);
-    free(a->nearDist);
-    free(a);
-    g_autoRows[slotId] = NULL;
-}
-
-void HiresOverride_PoolSlotAutoRowsSource(const unsigned char* tim, unsigned int size)
-{
-    g_autoRowsTim     = tim;
-    g_autoRowsTimSize = size;
-}
-
-static int autorows_tim_rows(const unsigned char* data, unsigned int size)
-{
-    unsigned int flags;
-
-    if (size < 20 || data[0] != 0x10 || data[1] != 0 || data[2] != 0 || data[3] != 0)
-        return 0;
-    flags = (unsigned int)data[4] | ((unsigned int)data[5] << 8);
-    if ((flags & 0x7) > 1 || !((flags >> 3) & 1))
-        return 0;
-    return (int)(data[18] | (data[19] << 8));
-}
-
-static void autorows_build(int slotId, const unsigned char* tim, unsigned int timSize, const unsigned char* rgba,
-                           int hiW, int hiH, int nativeW, int nativeH)
-{
-    AutoRows* a;
-    int       rows = autorows_tim_rows(tim, timSize);
-    int       x, y;
-
-    if (rows < 2 || nativeW <= 0 || nativeH <= 0 || hiW <= 0 || hiH <= 0)
-        return;
-    a = (AutoRows*)calloc(1, sizeof(AutoRows));
-    if (a == NULL)
-        return;
-    a->tim  = (unsigned char*)malloc(timSize);
-    a->seen = (unsigned char*)malloc((size_t)nativeW * (size_t)nativeH * 4);
-    if (a->tim == NULL || a->seen == NULL)
-    {
-        free(a->tim);
-        free(a->seen);
-        free(a);
-        return;
-    }
-    memcpy(a->tim, tim, timSize);
-    a->timSize = timSize;
-    a->w       = nativeW;
-    a->h       = nativeH;
-    a->rows    = (rows > HIRES_POOL_MAX_ROWS) ? HIRES_POOL_MAX_ROWS : rows;
-    for (y = 0; y < nativeH; y++)
-    {
-        const int y0 = y * hiH / nativeH;
-        int       y1 = (y + 1) * hiH / nativeH;
-
-        if (y1 <= y0) y1 = y0 + 1;
-        if (y1 > hiH) y1 = hiH;
-        for (x = 0; x < nativeW; x++)
-        {
-            const int    x0 = x * hiW / nativeW;
-            int          x1 = (x + 1) * hiW / nativeW, sx, sy;
-            unsigned int sum[4] = { 0, 0, 0, 0 }, n = 0;
-
-            if (x1 <= x0) x1 = x0 + 1;
-            if (x1 > hiW) x1 = hiW;
-            for (sy = y0; sy < y1; sy++)
-            {
-                const unsigned char* px = rgba + ((size_t)sy * (size_t)hiW + (size_t)x0) * 4;
-
-                for (sx = x0; sx < x1; sx++, px += 4, n++)
-                {
-                    sum[0] += px[0]; sum[1] += px[1]; sum[2] += px[2]; sum[3] += px[3];
-                }
-            }
-            if (n == 0) n = 1;
-            a->seen[((size_t)y * nativeW + x) * 4 + 0] = (unsigned char)(sum[0] / n);
-            a->seen[((size_t)y * nativeW + x) * 4 + 1] = (unsigned char)(sum[1] / n);
-            a->seen[((size_t)y * nativeW + x) * 4 + 2] = (unsigned char)(sum[2] / n);
-            a->seen[((size_t)y * nativeW + x) * 4 + 3] = (unsigned char)(sum[3] / n);
-        }
-    }
-    g_autoRows[slotId] = a;
-}
-
-static int autorows_dist(const unsigned char* seen, unsigned short word)
-{
-    unsigned char c[4];
-    int           d0, d1, d2;
-
-    bgr555_to_rgba(word, c);
-    d0 = (int)seen[0] - c[0];
-    d1 = (int)seen[1] - c[1];
-    d2 = (int)seen[2] - c[2];
-    return (d0 < 0 ? -d0 : d0) + (d1 < 0 ? -d1 : d1) + (d2 < 0 ? -d2 : d2);
-}
-
-/* The texture a polygon of this row adds to the composite, or 0. */
-static unsigned int autorows_tex(int slotId, int row)
-{
-    AutoRows*       a = g_autoRows[slotId];
-    unsigned short* words;
-    unsigned char*  out;
-    int             n, i, ww = 0, wh = 0, changed = 0;
-
-    if (a == NULL || row < 0 || row >= a->rows)
-        return 0;
-    if (a->state[row] != 0)
-        return (unsigned int)a->tex[row];
-    a->state[row] = 1;
-    n = a->w * a->h;
-    if (a->nearWord == NULL)
-    {
-        int r, known = 0, opaque = 0;
-
-        a->nearWord = (unsigned short*)calloc((size_t)n, 2);
-        a->nearDist = (unsigned short*)malloc((size_t)n * 2);
-        if (a->nearWord == NULL || a->nearDist == NULL)
-            return 0;
-        for (i = 0; i < n; i++)
-            a->nearDist[i] = 0xFFFF;
-        for (r = 0; r < a->rows; r++)
-        {
-            words = pool_words_from_tim(a->tim, a->timSize, r, &ww, &wh);
-            if (words == NULL || ww != a->w || wh != a->h)
-            {
-                free(words);
-                continue;
-            }
-            for (i = 0; i < n; i++)
-            {
-                int d;
-
-                if (words[i] == 0)
-                    continue;
-                d = autorows_dist(&a->seen[(size_t)i * 4], words[i]);
-                if (d < a->nearDist[i])
-                {
-                    a->nearDist[i] = (unsigned short)d;
-                    a->nearWord[i] = words[i];
-                }
-            }
-            free(words);
-        }
-        for (i = 0; i < n; i++)
-        {
-            if (a->seen[(size_t)i * 4 + 3] < 128)
-                continue;
-            opaque++;
-            if (a->nearDist[i] <= AUTOROW_NEAR)
-                known++;
-        }
-        /* A repainted page matches the disc's palettes only here and there,
-         * and adding a palette's difference to those texels alone would
-         * speckle it. Such a page keeps one colour for every row. */
-        if (opaque > 0 && known * 10 < opaque * 6)
-        {
-            SH_DBG("[AUTOROW] slot %d: repainted (%d of %d texels match the disc), one colour for every palette",
-                   slotId, known, opaque);
-            for (r = 0; r < HIRES_POOL_MAX_ROWS; r++)
-                a->state[r] = 1;
-            return 0;
-        }
-    }
-    words = pool_words_from_tim(a->tim, a->timSize, row, &ww, &wh);
-    out   = (unsigned char*)malloc((size_t)n * 4);
-    if (words == NULL || out == NULL || ww != a->w || wh != a->h)
-    {
-        free(words);
-        free(out);
-        return 0;
-    }
-    for (i = 0; i < n; i++)
-    {
-        unsigned char* o = &out[(size_t)i * 4];
-
-        o[0] = o[1] = o[2] = 128;
-        o[3] = 255;
-        if (words[i] != 0 && a->seen[(size_t)i * 4 + 3] >= 128 && a->nearDist[i] <= AUTOROW_NEAR &&
-            words[i] != a->nearWord[i] &&
-            autorows_dist(&a->seen[(size_t)i * 4], words[i]) > (int)a->nearDist[i] + AUTOROW_SAME)
-        {
-            unsigned char mine[4], base[4];
-            int           k;
-
-            bgr555_to_rgba(words[i], mine);
-            bgr555_to_rgba(a->nearWord[i], base);
-            for (k = 0; k < 3; k++)
-            {
-                int v = 128 + ((int)mine[k] - (int)base[k]) / 2;
-
-                o[k] = (unsigned char)(v < 0 ? 0 : (v > 255 ? 255 : v));
-            }
-            changed++;
-        }
-    }
-    free(words);
-    if (changed > 0)
-    {
-        glGenTextures(1, &a->tex[row]);
-        if (a->tex[row] != 0)
-        {
-            glBindTexture(GL_TEXTURE_2D, a->tex[row]);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, a->w, a->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, out);
-            glBindTexture(GL_TEXTURE_2D, 0);
-            a->state[row] = 2;
-            SH_DBG("[AUTOROW] slot %d palette %d: %d texels take that palette's colour", slotId, row, changed);
-        }
-    }
-    free(out);
-    return (unsigned int)a->tex[row];
-}
-
 
 int HiresOverride_PoolSlotRegister(int slotId,
                                    const unsigned char* data, unsigned int size,
                                    int nativePixelW, int nativePixelH)
 {
-    char                 tag[24];
-    /* Taken and cleared here: it names the caller's buffer for this call alone. */
-    const unsigned char* autoTim     = g_autoRowsTim;
-    const unsigned int   autoTimSize = g_autoRowsTimSize;
+    char tag[24];
 
-    g_autoRowsTim = NULL;
     if (!g_initialized) HiresOverride_Init();
     if (slotId < 0 || slotId >= HIRES_POOL_SLOT_MAX)
     {
@@ -1491,7 +1227,6 @@ int HiresOverride_PoolSlotRegister(int slotId,
      * no new source) and the minimap slot. The pool path re-installs the new
      * source right after this returns. */
     TexPackLazy_DropSlot(slotId);
-    autorows_free(slotId);
 
     snprintf(tag, sizeof(tag), "pool slot %d", slotId);
 
@@ -1585,8 +1320,6 @@ int HiresOverride_PoolSlotRegister(int slotId,
             }
             hiW = w;
             hiH = h;
-            if (srcBpp == 32 && autoTim != NULL)
-                autorows_build(slotId, autoTim, autoTimSize, rgba, w, h, nativePixelW, nativePixelH);
         }
         /* Native-res decodes sample NEAREST (PSX-exact texel look); an
          * upscaled loose replacement gets LINEAR+mips like hi-res overrides. */
@@ -2762,7 +2495,6 @@ void HiresOverride_PoolSlotsReset(void)
             pool_layer_drop(&g_poolSlots[i], r);
             pack_credit(&g_poolSlots[i].rowPackBytes[r]);
         }
-        autorows_free(i);
         g_poolSlots[i].nativeW = 0;
         g_poolSlots[i].nativeH = 0;
     }
@@ -2797,7 +2529,6 @@ void HiresOverride_CharaPoolSlotReset(int slotId)
             pool_layer_drop(&g_poolSlots[a], r);
             pack_credit(&g_poolSlots[a].rowPackBytes[r]);
         }
-        autorows_free(a);
         g_poolSlots[a].nativeW = 0;
         g_poolSlots[a].nativeH = 0;
     }
@@ -2897,7 +2628,6 @@ unsigned int HiresOverride_LookupByTpageClut(int tpage, int clut,
                  * such a row to the fallback forever. Placed before the spill
                  * loop below, which rewrites slotId. */
                 TexPackLazy_NoteWanted(slotId, row);
-                g_PsxPoolRowDeltaOut = (g_autoRows[slotId] != NULL && tex != 0) ? autorows_tex(slotId, row) : 0;
                 /* Chara-range row spill (base+64k): when the alias slot is
                  * empty — a single-palette loose/PNG replacement registered
                  * only rows 0..15 of a >16-row TIM — fall back to the chara
@@ -2938,7 +2668,6 @@ unsigned int HiresOverride_LookupByTpageClut(int tpage, int clut,
                         {
                             g_PsxPoolLayerOut    = -1;
                             g_PsxPoolPieceSetOut = -1;
-                            g_PsxPoolRowDeltaOut = 0;
                             if (outHiresW) *outHiresW = sw->w;
                             if (outHiresH) *outHiresH = sw->h;
                             return (unsigned int)sw->tex;
@@ -3673,9 +3402,6 @@ unsigned int HiresOverride_PieceLookup(int setIdx, int u0, int v0, int u1, int v
         *outOffsetY = -pc->y0;
         *outHiresW  = pc->w;
         *outHiresH  = pc->h;
-        /* A file made for this palette row is that row's colour already. */
-        if (pc->row >= 0)
-            g_PsxPoolRowDeltaOut = 0;
         return (unsigned int)pc->tex;
     }
     return 0;

@@ -181,10 +181,6 @@ void HiresOverride_CharaPoolSlotReset(int slotId);
 /* Piece replacements: one picture of a texture page, by its texel rectangle
  * (hires_override.c). */
 void         HiresOverride_PoolSlotSetPieces(int slotId, const char* dir);
-/* The disc TIM behind the whole-image replacement the next
- * HiresOverride_PoolSlotRegister call uploads: with it the game draws an
- * object's other palettes from that one image. */
-void         HiresOverride_PoolSlotAutoRowsSource(const unsigned char* tim, unsigned int size);
 unsigned int HiresOverride_PieceLookup(int setIdx, int u0, int v0, int u1, int v1,
                                        int* outNativeW, int* outNativeH, int* outOffsetX, int* outOffsetY,
                                        int* outHiresW, int* outHiresH);
