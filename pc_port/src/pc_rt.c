@@ -715,6 +715,8 @@ static void Rt_RowMapTri(s_RtRowMap* rm, const int* u, const int* v, int row)
     }
     if (maxU >= rm->w) maxU = rm->w - 1;
     if (maxV >= rm->h) maxV = rm->h - 1;
+    if (minU < 0) minU = 0;
+    if (minV < 0) minV = 0;
     for (y = minV; y <= maxV; y++)
     {
         for (x = minU; x <= maxU; x++)
@@ -798,6 +800,116 @@ int Pc_Rt_TextureRowMap(int slot, unsigned char* map, int w, int h)
     rm.hits = 0;
     Rt_ForEachWorldModel(Rt_RowMapVisit, &rm);
     return rm.hits;
+}
+
+/* The same for a texture the loader put straight into VRAM: its pixel and
+ * palette rectangles there say which polygons draw it. */
+typedef struct
+{
+    s_RtRowMap rm;
+    int        px, py, cx, cy, cw, ch, ppc;
+    int        rowZero; /* this pass takes row 0 alone, or every other row */
+} s_RtVramRowMap;
+
+static void Rt_VramRowMapVisit(const s_ModelHeader* modelHdr, const MATRIX* mat, void* user)
+{
+    s_RtVramRowMap* q = (s_RtVramRowMap*)user;
+    s_MeshHeader*   mesh;
+
+    (void)mat;
+    if (modelHdr == NULL || modelHdr->meshHdrs == NULL)
+    {
+        return;
+    }
+    for (mesh = modelHdr->meshHdrs; mesh < &modelHdr->meshHdrs[modelHdr->meshCount]; mesh++)
+    {
+        const s_Primitive* prim;
+
+        if (mesh->primitives == NULL)
+        {
+            continue;
+        }
+        for (prim = mesh->primitives; prim < &mesh->primitives[mesh->primitiveCount]; prim++)
+        {
+            const unsigned short* uvw[4] = { &prim->field_0, &prim->field_4, &prim->field_8, &prim->field_A };
+            const int             clutX = ((int)prim->field_2 & 0x3F) * 16, clutY = ((int)prim->field_2 >> 6) & 0x3FF;
+            const unsigned        tpage = prim->field_6.bits.field_6_0;
+            const int             ox = ((int)(tpage & 0xFu) * 64 - q->px) * q->ppc;
+            const int             oy = (int)((tpage >> 4) & 1u) * 256 - q->py;
+            int                   u[4], v[4], k, row, inside = 0;
+
+            if ((prim->field_2 & 0x8000) || clutX < q->cx || clutX >= q->cx + q->cw || clutY < q->cy ||
+                clutY >= q->cy + q->ch)
+            {
+                continue;
+            }
+            row = clutY - q->cy;
+            if ((row == 0) != (q->rowZero != 0))
+            {
+                continue;
+            }
+            for (k = 0; k < 4; k++)
+            {
+                u[k] = (*uvw[k] & 0xFF) + ox;
+                v[k] = (*uvw[k] >> 8) + oy;
+                if (k < 3 && u[k] >= 0 && v[k] >= 0 && u[k] <= q->rm.w && v[k] <= q->rm.h)
+                    inside = 1;
+            }
+            if (!inside)
+            {
+                continue;
+            }
+            Rt_RowMapTri(&q->rm, u, v, row);
+            if (prim->field_C[3] != 0xFF)
+            {
+                Rt_RowMapTri(&q->rm, u + 1, v + 1, row);
+            }
+            q->rm.hits++;
+        }
+    }
+}
+
+static void Rt_VramRowMapLm(const s_LmHeader* lm, s_RtVramRowMap* q)
+{
+    int m;
+
+    if (lm == NULL || lm->magic != LM_HEADER_MAGIC || !lm->isLoaded || lm->modelHdrs == NULL)
+    {
+        return;
+    }
+    for (m = 0; m < lm->modelCount; m++)
+    {
+        Rt_VramRowMapVisit(&lm->modelHdrs[m], NULL, q);
+    }
+}
+
+/* Every model in memory is asked: the rooms, the characters, the item in
+ * hand. Row 0 goes last, as in the launcher's composite, so a texel two
+ * palettes share shows the first. Runs only when the tool saves. */
+int Pc_Rt_VramRowMap(int px, int py, int cx, int cy, int cw, int ch, int bpp, unsigned char* map, int w, int h)
+{
+    s_RtVramRowMap q;
+    int            i;
+
+    q.rm.slot = -1;
+    q.rm.w    = w;
+    q.rm.h    = h;
+    q.rm.map  = map;
+    q.rm.hits = 0;
+    q.px = px; q.py = py; q.cx = cx; q.cy = cy; q.cw = cw; q.ch = ch;
+    q.ppc = (bpp == 4) ? 4 : (bpp == 8) ? 2 : 1;
+    for (q.rowZero = 0; q.rowZero < 2; q.rowZero++)
+    {
+        Rt_ForEachWorldModel(Rt_VramRowMapVisit, &q);
+        Rt_VramRowMapLm(g_Map.globalLm.lmHdr, &q);
+        Rt_VramRowMapLm(g_WorldGfxWork.harryModel.lmHdr, &q);
+        for (i = 0; i < (int)(sizeof(g_WorldGfxWork.charaModels) / sizeof(g_WorldGfxWork.charaModels[0])); i++)
+        {
+            Rt_VramRowMapLm(g_WorldGfxWork.charaModels[i].lmHdr, &q);
+        }
+        Rt_VramRowMapLm(&g_WorldGfxWork.itemLmHdr, &q);
+    }
+    return q.rm.hits;
 }
 
 typedef struct

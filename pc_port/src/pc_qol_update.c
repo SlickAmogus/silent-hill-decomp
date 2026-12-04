@@ -73,7 +73,7 @@ int Pc_QolUpdate_IsOpen(void)
 #include "sh_build_info.h"
 #include "sh_log.h"
 
-#define QU_RELEASE_BASE "https://github.com/SlickAmogus/silent-hill-decomp/releases/download/qol-mods/"
+#define QU_RELEASE_BASE "https://github.com/SlickAmogus/sh1pc/releases/download/qol-mods/"
 #define QU_CATALOG_FILE "essential-mods.json"
 #define QU_STATE_FILE   "mods/modmanager.json"
 #define QU_MANIFEST     "mods/deployed.txt"

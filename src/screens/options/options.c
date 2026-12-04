@@ -310,6 +310,7 @@ static const char* const LBL_WHZ[]    = { "30_Hz", "60_Hz" };
 /* "Sharp" is sharp bilinear: the full name runs past the 320px clip from where
  * its page's value column starts. */
 static const char* const LBL_SCALE[]  = { "Integer", "Nearest", "Bilinear", "Sharp" };
+static const char* const LBL_PRESET[PC_SIMPLE_ALL + 1] = { "Custom", "Original", "Low_Spec", "Normal", "High", "Ultra", "RT_Normal", "RT_High", "RT_Ultra" };
 
 static const int RES_W[] = { 640, 1280, 1366, 1600, 1920, 2560, 3840 };
 static const int RES_H[] = { 480,  720,  768,  900, 1080, 1440, 2160 };
@@ -1383,9 +1384,9 @@ const char* PcOpt_QuickExtraLabel(int which, char* buf, int bufsz)
     /* One row, two settings: first person and the third-person cameras each
      * keep their own, and the row edits the one for the camera in use. */
     case QO_X_PRESET: {
-        static const char* const names[PC_SIMPLE_COUNT + 1] = {
+        static const char* const names[PC_SIMPLE_ALL + 1] = {
             "Custom", "Original", "Enhanced: Low Spec", "Enhanced: Normal", "Enhanced: High Quality",
-            "Enhanced: Ultra Quality" };
+            "Enhanced: Ultra Quality", "Enhanced: RT Normal", "Enhanced: RT High", "Enhanced: RT Ultra" };
         return Pc_LangQuick(names[PcConfig_SimplePresetDetect() + 1]);
     }
     case QO_X_SDITHER:

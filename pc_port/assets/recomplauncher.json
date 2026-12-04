@@ -1,0 +1,19 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Silent Hill PC Port",
+  "repo": "SlickAmogus/sh1pc",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your Silent Hill PlayStation disc image (.bin). The USA (SLUS-00707), Europe (SLES-01514) and Japan (SLPM-86192) releases all work.",
+      "formats": [{ "type": "file" }],
+      "check": { "ids": ["SLUS-00707", "SLES-01514", "SLPM-86192"] }
+    }
+  ],
+  "start": {
+    "program": ["SilentHillPC.exe", "SilentHillPC"],
+    "args": ["--game={input:game}"]
+  },
+  "saves": ["{install}/gamedata/save"]
+}
