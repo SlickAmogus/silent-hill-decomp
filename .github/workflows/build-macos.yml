@@ -20,7 +20,7 @@ on:
 
 jobs:
   build:
-    if: github.repository == 'SlickAmogus/silent-hill-decomp'
+    if: github.repository == 'SlickAmogus/sh1pc'
     runs-on: macos-14
 
     steps:
