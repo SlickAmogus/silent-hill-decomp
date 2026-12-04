@@ -1434,6 +1434,14 @@ static int upload_rgba_raw(GLuint* tex, const unsigned char* rgba, int w, int h,
      * upload reports a COMPRESSED internal format here (a sub-image into it
      * would fail), so only GL's own answer is trustworthy. */
     int reuseStorage;
+/* On a target built against real GLES headers (iOS, Android) glGetTexLevelParameteriv is
+ * not merely unavailable at runtime — the SYMBOL does not exist, so the
+ * capability test cannot be the only guard and the branch has to be dead at
+ * compile time. Nothing is lost: g_grCaps.texLevelParam is false on every GLES
+ * context anyway, so the else path below is what would have run regardless. */
+#if defined(__ANDROID__) || defined(SH_IOS)
+    {
+#else
     if (g_grCaps.texLevelParam)
     {
         GLint curW = 0, curH = 0, curFmt = 0;
@@ -1445,6 +1453,7 @@ static int upload_rgba_raw(GLuint* tex, const unsigned char* rgba, int w, int h,
     }
     else
     {
+#endif
         /* ES 3.0 (the ANGLE-backed backends) has no glGetTexLevelParameteriv —
          * it arrived in 3.1. With no trustworthy answer available, always take
          * the full re-specification path: a glTexImage2D is valid whatever the
@@ -1888,6 +1897,13 @@ unsigned char* HiresOverride_PoolRowReadRGBA(int slotId, int row, int* outW, int
     s   = &g_poolSlots[slotId];
     sw  = tool_swap_find(slotId, row);
     tex = sw ? sw->tex : s->glTexture[row];
+/* The GLES headers have neither glGetTexImage nor the level queries: the
+ * symbols do not exist, so a runtime test cannot be the guard. */
+#if defined(__ANDROID__) || defined(SH_IOS) || defined(__EMSCRIPTEN__)
+    (void)rgba; (void)tex; (void)prev; (void)prevPack; (void)w; (void)h;
+    (void)outW; (void)outH; (void)outNativeW; (void)outNativeH;
+    return NULL;
+#else
     if (tex == 0 || glad_glGetTexImage == NULL)
         return NULL;
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev);
@@ -1908,6 +1924,7 @@ unsigned char* HiresOverride_PoolRowReadRGBA(int slotId, int row, int* outW, int
     *outNativeW = s->nativeW;
     *outNativeH = s->nativeH;
     return rgba;
+#endif
 }
 
 int HiresOverride_PoolSlotPeek(int clutWord, unsigned* outGlTexture, int* outNativeW, int* outNativeH,
