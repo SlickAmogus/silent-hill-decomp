@@ -710,17 +710,17 @@ void PcConfig_SaveMapName(const char* mapName);
  * launcher reflects whatever the installed build supports. */
 void PcConfig_SaveKeyValue(const char* key, const char* value);
 
-/* The RTX presets are Normal, High and Ultra with ray-traced shadows,
- * reflections and ambient occlusion on: RTX Normal traces at half size with
- * few rays, RTX Ultra at full size with the most. They are offered only where
+/* The RT presets are Normal, High and Ultra with ray-traced shadows,
+ * reflections and ambient occlusion on: RT Normal traces at half size with
+ * few rays, RT Ultra at full size with the most. They are offered only where
  * the ray tracer is built (the Windows desktop build); PC_SIMPLE_COUNT is the
  * number of presets this build offers. */
 enum { PC_SIMPLE_CUSTOM = -1, PC_SIMPLE_ORIGINAL = 0, PC_SIMPLE_LOW, PC_SIMPLE_NORMAL, PC_SIMPLE_HIGH, PC_SIMPLE_ULTRA,
-       PC_SIMPLE_RTX_NORMAL, PC_SIMPLE_RTX_HIGH, PC_SIMPLE_RTX, PC_SIMPLE_ALL };
+       PC_SIMPLE_RT_NORMAL, PC_SIMPLE_RT_HIGH, PC_SIMPLE_RT_ULTRA, PC_SIMPLE_ALL };
 #if defined(_WIN32) && !defined(SH_UWP)
 #define PC_SIMPLE_COUNT PC_SIMPLE_ALL
 #else
-#define PC_SIMPLE_COUNT PC_SIMPLE_RTX_NORMAL
+#define PC_SIMPLE_COUNT PC_SIMPLE_RT_NORMAL
 #endif
 /* The preset the graphics settings match now, or PC_SIMPLE_CUSTOM. */
 int  PcConfig_SimplePresetDetect(void);

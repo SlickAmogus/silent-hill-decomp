@@ -35,7 +35,7 @@ DRU05F/0 0.4 0.66
 # The hospital's ground floor (map3_s00 and map3_s01): the tiles of the
 # repeating floor pattern, a freshly mopped sheen. Each file holds the same
 # two blocks of four tiles, one on row 5 and one on row 4.
-HP1F131/5@0,0,63,63 0.45 0.33
-HP1F131/4@0,64,63,127 0.45 0.33
-HP1F011/5@0,0,63,63 0.45 0.33
-HP1F011/4@0,64,63,127 0.45 0.33
+HP1F131/5@0,0,63,63 0.32 0.33
+HP1F131/4@0,64,63,127 0.32 0.33
+HP1F011/5@0,0,63,63 0.32 0.33
+HP1F011/4@0,64,63,127 0.32 0.33

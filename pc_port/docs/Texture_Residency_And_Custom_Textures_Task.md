@@ -154,7 +154,7 @@ accordingly (§6).
 
 ---
 
-## 5. PR #38 assessment (SlickAmogus/silent-hill-decomp#38 + PsyCross#5)
+## 5. PR #38 assessment (SlickAmogus/sh1pc#38 + PsyCross#5)
 
 **Verdict: sound idea, do NOT merge the branch. Re-implement the 3 real pieces clean.**
 
@@ -225,7 +225,7 @@ PsyCross side:
 - `src/render/PsyX_render.cpp` — shaders incl. `gte_shader_32_rgba` (add the alpha discard here).
 
 External refs:
-- PR SlickAmogus/silent-hill-decomp#38 (game side — reference only, do not merge).
+- PR SlickAmogus/sh1pc#38 (game side — reference only, do not merge).
 - PR SlickAmogus/PsyCross#5 (`+92/-4`, the draw-time wiring — port/re-derive).
 - `stb_image.h` (public domain PNG decoder to vendor).
 

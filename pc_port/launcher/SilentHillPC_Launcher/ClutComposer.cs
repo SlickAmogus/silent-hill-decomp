@@ -60,6 +60,101 @@ namespace SilentHillPC_Launcher
         /// 1-20% band is. Kept in step with clut_tool.py's SHARED_WARN_PCT.</summary>
         public const double SharedWarnPct = 20.0;
 
+        /// <summary>A piece gets a second file for a palette row (x0_y0_x1_y1.pNN.png) when
+        /// this many of the texels that row draws inside it are shown by the composite in
+        /// another colour AND sit wholly inside such texels (all four neighbours too). That is
+        /// a real second colouring of the object; the one-texel seams where two neighbouring
+        /// regions' polygons overlap never have an inside.</summary>
+        public const int PieceColourMinInner = 4;
+
+        /// <summary>The game draws some objects in more than one colour: the same picture
+        /// through another palette row. The composite can show one. For each piece and each
+        /// row past 0 that draws it in colours the composite does not show, writes
+        /// NAME/x0_y0_x1_y1.pNN.png: the piece as that row draws it. The game gives it to the
+        /// polygons of that row and the plain piece, or the page, to the rest. A polygon
+        /// belongs to the smallest piece that holds it, as in the game. Row 0 never needs
+        /// one: it wins every texel it samples. Returns how many were written.</summary>
+        private static int WritePieceColours(byte[] tim, byte[] comp, int[] rm, List<Prim> prims,
+                                             int W, int H, int clutRows, string outPng)
+        {
+            List<int[]> rects = PieceRects(prims, W, H);
+            string name = Path.GetFileNameWithoutExtension(outPng);
+            if (name.EndsWith("_reference", StringComparison.OrdinalIgnoreCase))
+                name = name.Substring(0, name.Length - "_reference".Length);
+            string dir = Path.Combine(Path.GetDirectoryName(outPng) ?? "", name);
+            var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            int rows = Math.Min(clutRows, HiresPoolMaxRows);
+            var wrong = new bool[W * H];
+            for (int r = 1; r < rows && rects.Count > 0; r++)
+            {
+                var byRect = new SortedDictionary<int, List<Prim>>();
+                for (int i = 0; i < prims.Count; i++)
+                {
+                    Prim p = prims[i];
+                    if (p.Row != r) continue;
+                    int x0 = Math.Min(Math.Min(p.U0, p.U1), p.U2), x1 = Math.Max(Math.Max(p.U0, p.U1), p.U2);
+                    int y0 = Math.Min(Math.Min(p.V0, p.V1), p.V2), y1 = Math.Max(Math.Max(p.V0, p.V1), p.V2);
+                    if (!p.Tri)
+                    {
+                        x0 = Math.Min(x0, p.U3); x1 = Math.Max(x1, p.U3);
+                        y0 = Math.Min(y0, p.V3); y1 = Math.Max(y1, p.V3);
+                    }
+                    int best = -1, bestArea = 0;
+                    for (int k = 0; k < rects.Count; k++)
+                    {
+                        int[] q = rects[k];
+                        if (x0 < q[0] || y0 < q[1] || x1 > q[2] + 1 || y1 > q[3] + 1) continue;
+                        int area = (q[2] - q[0] + 1) * (q[3] - q[1] + 1);
+                        if (best < 0 || area < bestArea) { best = k; bestArea = area; }
+                    }
+                    if (best < 0) continue;
+                    List<Prim> l;
+                    if (!byRect.TryGetValue(best, out l)) { l = new List<Prim>(); byRect[best] = l; }
+                    l.Add(p);
+                }
+                if (byRect.Count == 0) continue;
+                byte[] rr;
+                int rw, rh, rc;
+                string e;
+                if (!TimConverter.DecodeToRgba(tim, r, out rr, out rw, out rh, out rc, out e)) continue;
+                foreach (var kv in byRect)
+                {
+                    int clamped;
+                    int[] plane = BuildRowMap(kv.Value, W, H, 0, out clamped);
+                    int[] q = rects[kv.Key];
+                    int inner = 0;
+                    for (int i = 0; i < W * H; i++)
+                        wrong[i] = plane[i] >= 0 && rm[i] != r &&
+                                   (rr[i * 4] != comp[i * 4] || rr[i * 4 + 1] != comp[i * 4 + 1] ||
+                                    rr[i * 4 + 2] != comp[i * 4 + 2] || rr[i * 4 + 3] != comp[i * 4 + 3]);
+                    for (int y = 1; y < H - 1 && inner < PieceColourMinInner; y++)
+                        for (int x = 1; x < W - 1; x++)
+                        {
+                            int i = y * W + x;
+                            if (wrong[i] && wrong[i - 1] && wrong[i + 1] && wrong[i - W] && wrong[i + W]) inner++;
+                        }
+                    if (inner < PieceColourMinInner) continue;
+                    int pw = q[2] - q[0] + 1, ph = q[3] - q[1] + 1;
+                    var cut = new byte[pw * ph * 4];
+                    for (int y = 0; y < ph; y++)
+                        for (int x = 0; x < pw; x++)
+                        {
+                            int i = (q[1] + y) * W + q[0] + x;
+                            Buffer.BlockCopy(plane[i] >= 0 ? rr : comp, i * 4, cut, (y * pw + x) * 4, 4);
+                        }
+                    Directory.CreateDirectory(dir);
+                    string file = q[0] + "_" + q[1] + "_" + q[2] + "_" + q[3] + ".p" + r.ToString("00") + ".png";
+                    using (var bmp = RgbaToBitmap(cut, pw, ph))
+                        bmp.Save(Path.Combine(dir, file), ImageFormat.Png);
+                    written.Add(file);
+                }
+            }
+            if (Directory.Exists(dir))
+                foreach (string f in Directory.GetFiles(dir, "*.p??.png"))
+                    if (!written.Contains(Path.GetFileName(f))) File.Delete(f);
+            return written.Count;
+        }
+
         private const int LmMagic   = 0x30;   // '0'
         private const int LmVersion = 6;
         private const int IpdMagic  = 20;     // IPD_HEADER_MAGIC
@@ -74,6 +169,10 @@ namespace SilentHillPC_Launcher
             public short Row;
             public byte Mat;
             public bool Tri;
+            /// <summary>The mesh the primitive is in: the game's own unit for one object
+            /// (a door, a cabinet). Numbered per model file, then across files by
+            /// CollectPrims. Not part of a primitive's identity.</summary>
+            public int Obj;
         }
 
         public class Material { public string Name; public int BaseClutY; public int Tpage; }
@@ -187,7 +286,8 @@ namespace SilentHillPC_Launcher
                             // Character triangle prims set the 4th vertex index (field_C[3]) to
                             // 0xFF and leave UV3 as garbage (0,0); rasterising them as a quad
                             // drags a streak to (0,0).
-                            Tri = m.TriSentinel && d[pb + 0xF] == 0xFF
+                            Tri = m.TriSentinel && d[pb + 0xF] == 0xFF,
+                            Obj = (mi << 8) | k
                         });
                     }
                 }
@@ -314,9 +414,13 @@ namespace SilentHillPC_Launcher
             var rm = new int[W * H];
             for (int i = 0; i < rm.Length; i++) rm[i] = -1;
             int clamped = 0;
+            // Row 0 is drawn last, so it wins every texel it samples: an installed
+            // composite IS the slot's row 0, and must be right for it everywhere.
+            for (int pass = 0; pass < 2; pass++)
             for (int i = 0; i < prims.Count; i++)
             {
                 Prim p = prims[i];
+                if ((p.Row == 0) != (pass == 1)) continue;
                 if (p.U0 >= W || p.U1 >= W || p.U2 >= W || p.U3 >= W ||
                     p.V0 >= H || p.V1 >= H || p.V2 >= H || p.V3 >= H)
                 {
@@ -825,6 +929,7 @@ namespace SilentHillPC_Launcher
 
             var outp = new List<Prim>();
             var seen = new HashSet<PrimKey>();
+            int nextObj = 0;
             foreach (var kv in want)
             {
                 List<Prim> prims;
@@ -842,19 +947,41 @@ namespace SilentHillPC_Launcher
                     }
                     if (cache != null) cache[kv.Key] = prims;
                 }
+                // A mesh is dropped only whole, when an earlier one drew exactly the same
+                // primitives (the same room in dozens of chunk files). Dropping single
+                // primitives would take a door's panels out of the mesh that holds the
+                // door, and the pieces are cut per mesh.
+                var byMesh = new SortedDictionary<int, List<Prim>>();
                 for (int i = 0; i < prims.Count; i++)
                 {
                     Prim p = prims[i];
                     if (!kv.Value.Contains(p.Mat)) continue;
-                    // The row and the tri flag are part of the identity, not just the UVs.
-                    var key = new PrimKey
+                    List<Prim> ml;
+                    if (!byMesh.TryGetValue(p.Obj, out ml)) { ml = new List<Prim>(); byMesh[p.Obj] = ml; }
+                    ml.Add(p);
+                }
+                foreach (var mesh in byMesh)
+                {
+                    bool anyNew = false;
+                    foreach (Prim p in mesh.Value)
                     {
-                        Uv = ((long)p.U0 << 56) | ((long)p.V0 << 48) | ((long)p.U1 << 40) | ((long)p.V1 << 32) |
-                             ((long)p.U2 << 24) | ((long)p.V2 << 16) | ((long)p.U3 << 8) | p.V3,
-                        RowTri = (p.Row << 1) | (p.Tri ? 1 : 0)
-                    };
-                    if (!seen.Add(key)) continue;
-                    outp.Add(p);
+                        // The row and the tri flag are part of the identity, not just the UVs.
+                        var key = new PrimKey
+                        {
+                            Uv = ((long)p.U0 << 56) | ((long)p.V0 << 48) | ((long)p.U1 << 40) | ((long)p.V1 << 32) |
+                                 ((long)p.U2 << 24) | ((long)p.V2 << 16) | ((long)p.U3 << 8) | p.V3,
+                            RowTri = (p.Row << 1) | (p.Tri ? 1 : 0)
+                        };
+                        if (seen.Add(key)) anyNew = true;
+                    }
+                    if (!anyNew) continue;
+                    int obj = nextObj++;
+                    foreach (Prim p in mesh.Value)
+                    {
+                        Prim q = p;
+                        q.Obj = obj;
+                        outp.Add(q);
+                    }
                 }
             }
             return outp;
@@ -873,6 +1000,7 @@ namespace SilentHillPC_Launcher
             public int ClampedPrims;
             public int OutOfRangeTexels;
             public string Kind;                 // "composite" | "flat" | "flat-multirow"
+            public int RowVariants;             // NAME/x0_y0_x1_y1.pNN.png: pieces in a second colour
             public int SharedTexels;            // painted texels MORE THAN ONE palette row samples
             public int SharedBase;              // painted texels the share is measured over
             public readonly List<int> Rows = new List<int>();
@@ -937,6 +1065,7 @@ namespace SilentHillPC_Launcher
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             using (var bmp = RgbaToBitmap(comp, W, H))
                 bmp.Save(outPng, ImageFormat.Png);
+            res.RowVariants = WritePieceColours(tim, comp, rm, prims, W, H, clutRows, outPng);
             if (CutPieces) res.Pieces = WritePieces(comp, W, H, prims, outPng);
             return res;
         }
@@ -945,14 +1074,21 @@ namespace SilentHillPC_Launcher
         /// separate picture of the page as a file of its own.</summary>
         public static bool CutPieces;
 
-        /// <summary>The separate pictures of a page: the UV boxes of its polygons, with boxes
-        /// that overlap or share an edge merged into one: a picture drawn by several polygons
-        /// has them meet on the same texel row or column, while tiles laid side by side
-        /// (0-31, 32-63) share none and stay apart. Texel rectangles, inclusive.</summary>
+        /// <summary>A mesh that draws from more separate places of a page than this is the
+        /// walls-and-floors kind, not one object. The game's texture tool uses the same
+        /// figure (RT_OBJ_MAX_GROUPS in pc_rt.c): keep the two alike.</summary>
+        private const int ObjectMaxGroups = 4;
+
+        /// <summary>The pieces of a page, by the game's own objects. A room model keeps each
+        /// door, cabinet or sign as a mesh of its own, beside one or two meshes that hold the
+        /// walls and floors. Within a mesh, boxes that overlap or share an edge are one run
+        /// (tiles laid side by side, 0-31 and 32-63, share none). A mesh of few runs is one
+        /// object and its piece is everything it draws; a mesh of many is cut run by run.
+        /// Pieces may nest: the game gives a polygon the smallest that holds it.
+        /// Texel rectangles, inclusive.</summary>
         private static List<int[]> PieceRects(List<Prim> prims, int W, int H)
         {
-            var seen = new HashSet<long>();
-            var rects = new List<int[]>();
+            var byObj = new SortedDictionary<int, List<int[]>>();
             for (int i = 0; i < prims.Count; i++)
             {
                 Prim p = prims[i];
@@ -964,31 +1100,58 @@ namespace SilentHillPC_Launcher
                     y0 = Math.Min(y0, p.V3); y1 = Math.Max(y1, p.V3);
                 }
                 x1 = Math.Min(x1, W - 1); y1 = Math.Min(y1, H - 1);
-                if (x1 <= x0 || y1 <= y0) continue;
-                long key = ((long)x0 << 48) | ((long)y0 << 32) | ((long)x1 << 16) | (long)y1;
-                if (seen.Add(key)) rects.Add(new[] { x0, y0, x1, y1 });
+                if (x1 < x0 || y1 < y0) continue;
+                List<int[]> l;
+                if (!byObj.TryGetValue(p.Obj, out l)) { l = new List<int[]>(); byObj[p.Obj] = l; }
+                bool dup = false;
+                foreach (int[] e in l)
+                    if (e[0] == x0 && e[1] == y0 && e[2] == x1 && e[3] == y1) { dup = true; break; }
+                if (!dup) l.Add(new[] { x0, y0, x1, y1 });
             }
-            bool merged = true;
-            while (merged)
+
+            var seen = new HashSet<long>();
+            var rects = new List<int[]>();
+            foreach (var kv in byObj)
             {
-                merged = false;
-                for (int i = 0; i < rects.Count && !merged; i++)
-                    for (int j = i + 1; j < rects.Count; j++)
-                    {
-                        int[] a = rects[i], b = rects[j];
-                        int ox = Math.Min(a[2], b[2]) - Math.Max(a[0], b[0]);
-                        int oy = Math.Min(a[3], b[3]) - Math.Max(a[1], b[1]);
-                        // Overlapping, or meeting along an edge both name (one picture
-                        // drawn by several polygons). Meeting at a corner alone is not.
-                        if (ox >= 0 && oy >= 0 && (ox > 0 || oy > 0))
+                List<int[]> runs = kv.Value;
+                bool merged = true;
+                while (merged)
+                {
+                    merged = false;
+                    for (int i = 0; i < runs.Count && !merged; i++)
+                        for (int j = i + 1; j < runs.Count; j++)
                         {
-                            a[0] = Math.Min(a[0], b[0]); a[1] = Math.Min(a[1], b[1]);
-                            a[2] = Math.Max(a[2], b[2]); a[3] = Math.Max(a[3], b[3]);
-                            rects.RemoveAt(j);
-                            merged = true;
-                            break;
+                            int[] a = runs[i], b = runs[j];
+                            int ox = Math.Min(a[2], b[2]) - Math.Max(a[0], b[0]);
+                            int oy = Math.Min(a[3], b[3]) - Math.Max(a[1], b[1]);
+                            // Overlapping, or meeting along an edge both name. Meeting at
+                            // a corner alone is two tiles laid diagonally.
+                            if (ox >= 0 && oy >= 0 && (ox > 0 || oy > 0))
+                            {
+                                a[0] = Math.Min(a[0], b[0]); a[1] = Math.Min(a[1], b[1]);
+                                a[2] = Math.Max(a[2], b[2]); a[3] = Math.Max(a[3], b[3]);
+                                runs.RemoveAt(j);
+                                merged = true;
+                                break;
+                            }
                         }
+                }
+                if (runs.Count > 1 && runs.Count <= ObjectMaxGroups)
+                {
+                    int[] u = { runs[0][0], runs[0][1], runs[0][2], runs[0][3] };
+                    foreach (int[] r in runs)
+                    {
+                        u[0] = Math.Min(u[0], r[0]); u[1] = Math.Min(u[1], r[1]);
+                        u[2] = Math.Max(u[2], r[2]); u[3] = Math.Max(u[3], r[3]);
                     }
+                    runs = new List<int[]> { u };
+                }
+                foreach (int[] r in runs)
+                {
+                    if (r[2] <= r[0] || r[3] <= r[1]) continue;
+                    long key = ((long)r[0] << 48) | ((long)r[1] << 32) | ((long)r[2] << 16) | (long)r[3];
+                    if (seen.Add(key)) rects.Add(r);
+                }
             }
             return rects;
         }

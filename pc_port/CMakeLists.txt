@@ -428,6 +428,20 @@ add_custom_target(gen_build_info ALL
     COMMENT "Generating sh_build_info.h + sh_version.h"
 )
 add_dependencies(SilentHillPC gen_build_info)
+
+# The commented config.cfg template, compiled in so the game can write it when
+# the file is missing (a package without one, or a deleted one).
+add_custom_command(
+    OUTPUT ${CMAKE_BINARY_DIR}/sh_config_default.inc
+    COMMAND ${CMAKE_COMMAND}
+        -DIN_FILE=${CMAKE_SOURCE_DIR}/config.cfg
+        -DOUT_FILE=${CMAKE_BINARY_DIR}/sh_config_default.inc
+        -P ${CMAKE_SOURCE_DIR}/cmake/embed_default_config.cmake
+    DEPENDS ${CMAKE_SOURCE_DIR}/config.cfg ${CMAKE_SOURCE_DIR}/cmake/embed_default_config.cmake
+    COMMENT "Generating sh_config_default.inc"
+)
+add_custom_target(gen_default_config DEPENDS ${CMAKE_BINARY_DIR}/sh_config_default.inc)
+add_dependencies(SilentHillPC gen_default_config)
 target_include_directories(SilentHillPC PRIVATE ${CMAKE_BINARY_DIR})
 
 # =============================================================================

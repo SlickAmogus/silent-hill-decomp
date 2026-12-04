@@ -121,8 +121,8 @@ jobs:
           mkdir -p "$STAGE/maps"
           cp pc_port/build/SilentHillPC "$STAGE/"
           cp pc_port/build/maps/*.so    "$STAGE/maps/"
-          # Clean config template so a fresh install starts on defaults.
-          cp pc_port/config.cfg "$STAGE/config.cfg"
+          # No config.cfg: the game writes its template on first start, so an
+          # update unpacked over the folder never replaces the player's settings.
           # Empty save dir so the game has somewhere to write.
           mkdir -p "$STAGE/gamedata/save"
           # Shipped runtime assets (pc_port/assets/ mirrors the game folder layout).

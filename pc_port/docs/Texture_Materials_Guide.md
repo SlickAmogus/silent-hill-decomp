@@ -256,7 +256,7 @@ the browser). Ray tracing is Windows only.
 
 ## 9. Ray-traced reflections
 
-With ray-traced reflections on (the RTX presets in the launcher, or `rt_reflections = 1`),
+With ray-traced reflections on (the RT presets in the launcher, or `rt_reflections = 1`),
 a surface with a roughness map mirrors its surroundings by it:
 
 - sharper and stronger the lower its roughness, and nothing above about 0.8;

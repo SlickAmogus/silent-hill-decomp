@@ -1624,6 +1624,19 @@ bool Fs_QueuePostLoadTim(s_FsQueueEntry* entry)
                 HiresOverride_InvalidateVramRect((int)clutRect.x, (int)clutRect.y,
                                                  (int)clutRect.w, (int)clutRect.h);
             }
+            /* The texture tool saves a picture under its file's name. */
+            if (FSQ_INFO_VALID(entry->info) && discBitDepth > 0)
+            {
+                extern void Pc_TexTool_NoteVramTim(const char* folder, const char* name, int px, int py, int pw, int ph,
+                                                   int cx, int cy, int cw, int ch, int bpp);
+                char        notePath[176], noteFolder[16], noteName[32];
+
+                Loose_BasePathForFile(entry->info, 0, notePath, sizeof(notePath), noteFolder, sizeof(noteFolder),
+                                      noteName, sizeof(noteName));
+                Pc_TexTool_NoteVramTim(noteFolder, noteName, (int)pixelRect.x, (int)pixelRect.y, (int)pixelRect.w,
+                                       (int)pixelRect.h, haveClut ? (int)clutRect.x : 0, haveClut ? (int)clutRect.y : 0,
+                                       haveClut ? (int)clutRect.w : 0, haveClut ? (int)clutRect.h : 0, discBitDepth);
+            }
         }
 
         if (base && base[0])

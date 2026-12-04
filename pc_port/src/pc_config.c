@@ -540,6 +540,39 @@ const s_PcConfig* PcConfig_Defaults(void)
     return &s_PcConfigDefaults;
 }
 
+/* Trees whose build does not generate the template (other build systems) keep
+ * the old behaviour: no file, defaults, nothing saved. */
+#if defined(__has_include)
+#if __has_include("sh_config_default.inc")
+static const unsigned char s_PcConfigTemplate[] = {
+#include "sh_config_default.inc"
+};
+#define PC_HAVE_CONFIG_TEMPLATE 1
+#endif
+#endif
+
+/* Every save edits the existing file line by line, so with no file nothing
+ * the player changes in game is kept. The launcher writes this same template
+ * when it finds none; a start without the launcher has to do it here. */
+static int PcConfig_WriteTemplate(const char* path)
+{
+#ifdef PC_HAVE_CONFIG_TEMPLATE
+    FILE* out = fopen(path, "wb");
+    int   ok;
+
+    if (!out)
+        return 0;
+    ok = fwrite(s_PcConfigTemplate, 1, sizeof(s_PcConfigTemplate), out) == sizeof(s_PcConfigTemplate);
+    fclose(out);
+    if (!ok)
+        remove(path);
+    return ok;
+#else
+    (void)path;
+    return 0;
+#endif
+}
+
 void PcConfig_Load(const char* path)
 {
     /* g_PcConfig still holds the static initializer here — capture it. */
@@ -551,6 +584,8 @@ void PcConfig_Load(const char* path)
     }
 
     FILE* f = fopen(path, "r");
+    if (!f && !PC_SIMPLE_IN_GAME_ONLY && PcConfig_WriteTemplate(path))
+        f = fopen(path, "r");
     if (!f)
     {
         /* The very first start: nothing to save into yet (the saves find no
@@ -1957,9 +1992,9 @@ typedef struct { int native, vsync, fps, filter, msaa, pgxp, flash, shadow, deca
 static void PcConfig_SimplePresetValues(int p, SimplePreset* v)
 {
     const s_PcConfig* d = &s_PcConfigDefaults;
-    /* An RTX preset is one of the ordinary ones with ray tracing on: half
+    /* An RT preset is one of the ordinary ones with ray tracing on: half
      * size and few rays on Normal, the full picture above it. */
-    const int rt = (p == PC_SIMPLE_RTX_NORMAL) ? 1 : ((p == PC_SIMPLE_RTX_HIGH) ? 2 : ((p == PC_SIMPLE_RTX) ? 3 : 0));
+    const int rt = (p == PC_SIMPLE_RT_NORMAL) ? 1 : ((p == PC_SIMPLE_RT_HIGH) ? 2 : ((p == PC_SIMPLE_RT_ULTRA) ? 3 : 0));
     /* Bounce light from High up: it costs about as much again as the
      * occlusion, and Normal traces at half size to save exactly that. */
     static const struct { int half, rays, aoRays, gi; } rtq[4] = { { 0, 4, 4, 0 }, { 1, 2, 3, 0 }, { 0, 4, 4, 2 }, { 0, 8, 8, 4 } };

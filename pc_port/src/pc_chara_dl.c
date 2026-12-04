@@ -27,7 +27,7 @@
 #include "pc_ra_http.h"
 #endif
 
-#define CD_RELEASE_BASE "https://github.com/SlickAmogus/silent-hill-decomp/releases/download/qol-mods/"
+#define CD_RELEASE_BASE "https://github.com/SlickAmogus/sh1pc/releases/download/qol-mods/"
 #define CD_CATALOG_FILE "characters.json"
 /* The web build reaches the release through the same relay the QoL list uses
  * (GitHub sends no CORS headers). It forwards any plain asset name. */
