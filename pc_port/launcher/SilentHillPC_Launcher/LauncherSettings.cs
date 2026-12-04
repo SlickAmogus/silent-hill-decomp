@@ -29,7 +29,7 @@ namespace SilentHillPC_Launcher
         // The realtime stream deliberately lives on the SOURCE repo, not the nightly
         // repo: launchers that predate it only read the nightly repo, so they can
         // never pick these untested builds up as an update.
-        public const string RealtimeReleaseBase = "https://github.com/SlickAmogus/silent-hill-decomp/releases/download/realtime/";
+        public const string RealtimeReleaseBase = "https://github.com/SlickAmogus/sh1pc/releases/download/realtime/";
         public const string RealtimeIndexUrl     = RealtimeReleaseBase + "realtime.json";
         public const string RealtimeChangelogUrl = RealtimeReleaseBase + "CHANGELOG_REALTIME.md";
         public const string RealtimeChangelogFile = "CHANGELOG_REALTIME.md";

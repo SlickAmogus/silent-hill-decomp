@@ -2525,7 +2525,7 @@ public partial class Form1 : Form
     "Silent Hill is copyright © KONAMI",
             "https://github.com/shdecompilations/silent-hill-decomp",
             "kushastronaut@icloud.com",
-            "https://github.com/SlickAmogus/silent-hill-decomp");
+            "https://github.com/SlickAmogus/sh1pc");
         MessageBox.Show(about, Loc.T("About Silent Hill PC Port"),
             MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
@@ -2998,7 +2998,7 @@ public partial class Form1 : Form
     {
         try
         {
-            Process.Start("https://github.com/SlickAmogus/silent-hill-decomp/issues");
+            Process.Start("https://github.com/SlickAmogus/sh1pc/issues");
         }
         catch (Exception ex)
         {

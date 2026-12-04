@@ -1434,14 +1434,6 @@ static int upload_rgba_raw(GLuint* tex, const unsigned char* rgba, int w, int h,
      * upload reports a COMPRESSED internal format here (a sub-image into it
      * would fail), so only GL's own answer is trustworthy. */
     int reuseStorage;
-/* On a target built against real GLES headers (iOS, Android) glGetTexLevelParameteriv is
- * not merely unavailable at runtime — the SYMBOL does not exist, so the
- * capability test cannot be the only guard and the branch has to be dead at
- * compile time. Nothing is lost: g_grCaps.texLevelParam is false on every GLES
- * context anyway, so the else path below is what would have run regardless. */
-#if defined(__ANDROID__) || defined(SH_IOS)
-    {
-#else
     if (g_grCaps.texLevelParam)
     {
         GLint curW = 0, curH = 0, curFmt = 0;
@@ -1453,7 +1445,6 @@ static int upload_rgba_raw(GLuint* tex, const unsigned char* rgba, int w, int h,
     }
     else
     {
-#endif
         /* ES 3.0 (the ANGLE-backed backends) has no glGetTexLevelParameteriv —
          * it arrived in 3.1. With no trustworthy answer available, always take
          * the full re-specification path: a glTexImage2D is valid whatever the
@@ -1897,13 +1888,6 @@ unsigned char* HiresOverride_PoolRowReadRGBA(int slotId, int row, int* outW, int
     s   = &g_poolSlots[slotId];
     sw  = tool_swap_find(slotId, row);
     tex = sw ? sw->tex : s->glTexture[row];
-/* The GLES headers have neither glGetTexImage nor the level queries: the
- * symbols do not exist, so a runtime test cannot be the guard. */
-#if defined(__ANDROID__) || defined(SH_IOS) || defined(__EMSCRIPTEN__)
-    (void)rgba; (void)tex; (void)prev; (void)prevPack; (void)w; (void)h;
-    (void)outW; (void)outH; (void)outNativeW; (void)outNativeH;
-    return NULL;
-#else
     if (tex == 0 || glad_glGetTexImage == NULL)
         return NULL;
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev);
@@ -1924,7 +1908,6 @@ unsigned char* HiresOverride_PoolRowReadRGBA(int slotId, int row, int* outW, int
     *outNativeW = s->nativeW;
     *outNativeH = s->nativeH;
     return rgba;
-#endif
 }
 
 int HiresOverride_PoolSlotPeek(int clutWord, unsigned* outGlTexture, int* outNativeW, int* outNativeH,
@@ -2675,7 +2658,7 @@ unsigned int HiresOverride_LookupByTpageClut(int tpage, int clut,
                     if (outHiresW)       *outHiresW       = s->rowW[useRow];
                     if (outHiresH)       *outHiresH       = s->rowH[useRow];
                     g_PsxPoolPieceSetOut = (g_slotPieceSet[slotId] != 0)
-                                               ? PIECE_REF((int)g_slotPieceSet[slotId] - 1, slotId, useRow)
+                                               ? PIECE_REF((int)g_slotPieceSet[slotId] - 1, slotId, row)
                                                : -1;
                     if (g_toolSwapCount > 0)
                     {
@@ -3129,13 +3112,14 @@ int HiresOverride_PbrHasHeight(unsigned int nrm)
 #include <dirent.h>
 
 #define PIECE_SET_MAX 48
-#define PIECE_MAX     96
+#define PIECE_MAX     192
 typedef struct {
     short          x0, y0, x1, y1;
     GLuint         tex;
     unsigned short w, h;
     char           state; /* 0 not loaded yet, 1 loaded, 2 unreadable */
     char           builtin; /* from the port's own set, not gamedata/load */
+    signed char    row;     /* "x0_y0_x1_y1.pNN.png": for polygons of palette row NN only; -1 any row */
     unsigned short packKnown, packCovers; /* per palette row: asked / a pack replaces it */
 } Piece;
 typedef struct {
@@ -3145,13 +3129,35 @@ typedef struct {
     Piece p[PIECE_MAX];
 } PieceSet;
 
-static int piece_parse(const char* name, int* x0, int* y0, int* x1, int* y1)
+/* The game draws some objects in more than one colour, the same picture through
+ * another palette row, and a full-colour replacement holds one. ".pNN" before
+ * the extension names the row a file is for; without it a piece serves every
+ * row that has no file of its own. */
+static int piece_parse(const char* name, int* x0, int* y0, int* x1, int* y1, int* row)
 {
     char rest[16];
+    int  k;
 
-    return sscanf(name, "%d_%d_%d_%d%15s", x0, y0, x1, y1, rest) == 5 &&
-           (strcmp(rest, ".png") == 0 || strcmp(rest, ".PNG") == 0) && *x0 >= 0 && *y0 >= 0 && *x1 >= *x0 &&
-           *y1 >= *y0 && *x1 < 1024 && *y1 < 1024;
+    *row = -1;
+    if (sscanf(name, "%d_%d_%d_%d%15s", x0, y0, x1, y1, rest) != 5)
+        return 0;
+    for (k = 0; rest[k] != '\0'; k++)
+    {
+        if (rest[k] >= 'A' && rest[k] <= 'Z')
+            rest[k] += 32;
+    }
+    if (rest[0] == '.' && rest[1] == 'p' && rest[2] >= '0' && rest[2] <= '9' && rest[3] >= '0' &&
+        rest[3] <= '9' && strcmp(rest + 4, ".png") == 0)
+    {
+        *row = (rest[2] - '0') * 10 + (rest[3] - '0');
+        if (*row >= HIRES_POOL_MAX_ROWS)
+            return 0;
+    }
+    else if (strcmp(rest, ".png") != 0)
+    {
+        return 0;
+    }
+    return *x0 >= 0 && *y0 >= 0 && *x1 >= *x0 && *y1 >= *y0 && *x1 < 1024 && *y1 < 1024;
 }
 static PieceSet* g_pieceSets[PIECE_SET_MAX];
 
@@ -3230,16 +3236,17 @@ void HiresOverride_PoolSlotSetPieces(int slotId, const char* dir)
     ps = (PieceSet*)calloc(1, sizeof(PieceSet));
     while (ps != NULL && d != NULL && (e = readdir(d)) != NULL && ps->count < PIECE_MAX)
     {
-        int x0, y0, x1, y1;
+        int x0, y0, x1, y1, row;
 
-        if (piece_parse(e->d_name, &x0, &y0, &x1, &y1))
+        if (piece_parse(e->d_name, &x0, &y0, &x1, &y1, &row))
         {
             Piece* pc = &ps->p[ps->count++];
 
-            pc->x0 = (short)x0;
-            pc->y0 = (short)y0;
-            pc->x1 = (short)x1;
-            pc->y1 = (short)y1;
+            pc->x0  = (short)x0;
+            pc->y0  = (short)y0;
+            pc->x1  = (short)x1;
+            pc->y1  = (short)y1;
+            pc->row = (signed char)row;
         }
     }
     if (d != NULL)
@@ -3250,7 +3257,7 @@ void HiresOverride_PoolSlotSetPieces(int slotId, const char* dir)
     for (i = 0; ps != NULL && i < nBuiltin && ps->count < PIECE_MAX; i++)
     {
         const char* name = PcBuiltinHires_Name(i);
-        int         x0, y0, x1, y1;
+        int         x0, y0, x1, y1, row;
         size_t      k;
 
         for (k = 0; k < rlen && name[k] != '\0'; k++)
@@ -3262,7 +3269,7 @@ void HiresOverride_PoolSlotSetPieces(int slotId, const char* dir)
                 break;
         }
         if (k == rlen && name[k] == '/' && strchr(name + k + 1, '/') == NULL &&
-            piece_parse(name + k + 1, &x0, &y0, &x1, &y1))
+            piece_parse(name + k + 1, &x0, &y0, &x1, &y1, &row))
         {
             Piece* pc = &ps->p[ps->count++];
 
@@ -3270,6 +3277,7 @@ void HiresOverride_PoolSlotSetPieces(int slotId, const char* dir)
             pc->y0      = (short)y0;
             pc->x1      = (short)x1;
             pc->y1      = (short)y1;
+            pc->row     = (signed char)row;
             pc->builtin = 1;
         }
     }
@@ -3316,7 +3324,8 @@ unsigned int HiresOverride_PieceLookup(int setIdx, int u0, int v0, int u1, int v
         Piece* pc = &ps->p[i];
         int    area;
 
-        if (u0 < pc->x0 || v0 < pc->y0 || u1 > pc->x1 + 1 || v1 > pc->y1 + 1 || pc->state == 2)
+        if (u0 < pc->x0 || v0 < pc->y0 || u1 > pc->x1 + 1 || v1 > pc->y1 + 1 || pc->state == 2 ||
+            (pc->row >= 0 && pc->row != row))
             continue;
         if (pc->builtin)
         {
@@ -3339,15 +3348,19 @@ unsigned int HiresOverride_PieceLookup(int setIdx, int u0, int v0, int u1, int v
         }
         if (pc->state == 0)
         {
-            char           path[176];
+            char           path[184];
+            char           rowTag[8] = "";
             int            w = 0, h = 0;
             unsigned char* rgba;
 
+            if (pc->row >= 0)
+                snprintf(rowTag, sizeof(rowTag), ".p%02d", pc->row);
             if (pc->builtin)
-                snprintf(path, sizeof(path), BUILTIN_PREFIX "%s/%d_%d_%d_%d.png", ps->rel, pc->x0, pc->y0, pc->x1,
-                         pc->y1);
+                snprintf(path, sizeof(path), BUILTIN_PREFIX "%s/%d_%d_%d_%d%s.png", ps->rel, pc->x0, pc->y0,
+                         pc->x1, pc->y1, rowTag);
             else
-                snprintf(path, sizeof(path), "%s/%d_%d_%d_%d.png", ps->dir, pc->x0, pc->y0, pc->x1, pc->y1);
+                snprintf(path, sizeof(path), "%s/%d_%d_%d_%d%s.png", ps->dir, pc->x0, pc->y0, pc->x1, pc->y1,
+                         rowTag);
             rgba      = pbr_read(path, &w, &h);
             pc->state = 2;
             if (rgba != NULL)
@@ -3368,9 +3381,12 @@ unsigned int HiresOverride_PieceLookup(int setIdx, int u0, int v0, int u1, int v
         }
         /* One object's piece can lie inside another's (a sign on a wall
          * section): the smallest that holds the polygon is its own. A file
-         * of the player's comes before one of the port's. */
+         * of the player's comes before one of the port's, and of two files
+         * for one rectangle the one made for this palette row. */
         area = (pc->x1 - pc->x0 + 1) * (pc->y1 - pc->y0 + 1);
-        if (best == NULL || (best->builtin && !pc->builtin) || (best->builtin == pc->builtin && area < bestArea))
+        if (best == NULL || (best->builtin && !pc->builtin) ||
+            (best->builtin == pc->builtin &&
+             (area < bestArea || (area == bestArea && pc->row >= 0 && best->row < 0))))
         {
             best     = pc;
             bestArea = area;

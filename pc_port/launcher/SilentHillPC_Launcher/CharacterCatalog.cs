@@ -44,7 +44,7 @@ namespace SilentHillPC_Launcher
     /// </summary>
     public static class CharacterCatalog
     {
-        public const string BaseUrl = "https://github.com/SlickAmogus/silent-hill-decomp/releases/download/qol-mods/";
+        public const string BaseUrl = "https://github.com/SlickAmogus/sh1pc/releases/download/qol-mods/";
         public const string CatalogFile = "characters.json";
 
         public class Record

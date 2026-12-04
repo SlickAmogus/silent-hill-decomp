@@ -43,6 +43,7 @@ void Pc_LocMarker_Frame(void);
 int  Pc_LocMarker_WantsCursor(void);
 /* Which palette row draws each texel of a pool texture, from the loaded world. */
 int  Pc_Rt_TextureRowMap(int slot, unsigned char* map, int w, int h);
+int  Pc_Rt_VramRowMap(int px, int py, int cx, int cy, int cw, int ch, int bpp, unsigned char* map, int w, int h);
 void Pc_Rt_TexturePieceRect(int slot, int rect[4]);
 
 #ifdef __cplusplus

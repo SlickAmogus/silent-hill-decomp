@@ -49,7 +49,7 @@ namespace SilentHillPC_Launcher
     public static class EssentialMods
     {
         public const string CatalogUrl =
-            "https://github.com/SlickAmogus/silent-hill-decomp/releases/download/qol-mods/essential-mods.json";
+            "https://github.com/SlickAmogus/sh1pc/releases/download/qol-mods/essential-mods.json";
 
         /// <summary>The catalog, or the last copy fetched when GitHub can't be reached
         /// (so the section still lists what is installed). Null if neither exists.</summary>

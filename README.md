@@ -1,6 +1,6 @@
 # Silent Hill - Native Android Port
 
-  **A native Android port built on the Silent Hill PSX decompilation.** It shares the whole engine with the [PC port](https://github.com/SlickAmogus/silent-hill-decomp/tree/pc-port): the same decompiled C source, compiled for ARM and running on [PsyCross](https://github.com/SlickAmogus/PsyCross) (our fork of the PsyQ compatibility layer) through SDL2 and OpenGL ES 3.0. It is **not an emulator** and **not a static recompilation**. Game logic and feel match the PSX original, and every enhancement is optional.
+  **A native Android port built on the Silent Hill PSX decompilation.** It shares the whole engine with the [PC port](https://github.com/SlickAmogus/sh1pc/tree/pc-port): the same decompiled C source, compiled for ARM and running on [PsyCross](https://github.com/SlickAmogus/PsyCross) (our fork of the PsyQ compatibility layer) through SDL2 and OpenGL ES 3.0. It is **not an emulator** and **not a static recompilation**. Game logic and feel match the PSX original, and every enhancement is optional.
 
   **Development is heavily AI-assisted** (Claude Opus 4.6, 4.7 and the newer Fable model), and we're open about that. Every change is a reviewed, hand-directed edit to real source, tested against the original behaviour.
 
@@ -35,7 +35,7 @@ Full breakdown: [COPYRIGHT.md](COPYRIGHT.md).
 - **Memory on low-end devices.** Every map's working buffers are reserved up front (about 195 MB of `.bss`). It is paid only as maps are visited, but it is never released, so a long session on a 1 GB device can get killed by Android's low-memory killer.
 - **Unsigned debug builds only**, no Play Store release.
 
-Everything else that's known is on the [issues page](https://github.com/SlickAmogus/silent-hill-decomp/issues).
+Everything else that's known is on the [issues page](https://github.com/SlickAmogus/sh1pc/issues).
 
 ## Short Instructions
 

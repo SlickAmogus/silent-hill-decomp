@@ -66,7 +66,7 @@
 #include <emscripten.h>
 #endif
 
-#define QM_RELEASE_BASE "https://github.com/SlickAmogus/silent-hill-decomp/releases/download/qol-mods/"
+#define QM_RELEASE_BASE "https://github.com/SlickAmogus/sh1pc/releases/download/qol-mods/"
 #define QM_CATALOG_FILE "essential-mods.json"
 #if defined(__EMSCRIPTEN__)
 #define QM_WEB_RELAY    "https://us-central1-sh1pc-8d53f.cloudfunctions.net/qolMods/"
