@@ -23,7 +23,7 @@ on:
 
 jobs:
   build:
-    if: github.repository == 'SlickAmogus/silent-hill-decomp'
+    if: github.repository == 'SlickAmogus/sh1pc'
     runs-on: macos-15
 
     steps:
@@ -114,7 +114,7 @@ jobs:
   # the known GL failure once someone finally installed it.
   simulator-smoke:
     name: Simulator startup smoke test
-    if: github.repository == 'SlickAmogus/silent-hill-decomp'
+    if: github.repository == 'SlickAmogus/sh1pc'
     runs-on: macos-15
     continue-on-error: true
     steps:
