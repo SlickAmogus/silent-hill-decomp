@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.repository == 'SlickAmogus/silent-hill-decomp'
+    if: github.repository == 'SlickAmogus/sh1pc'
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
@@ -146,7 +146,7 @@ jobs:
 
   publish:
     needs: build
-    if: github.repository == 'SlickAmogus/silent-hill-decomp' && github.ref == 'refs/heads/pc-port'
+    if: github.repository == 'SlickAmogus/sh1pc' && github.ref == 'refs/heads/pc-port'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

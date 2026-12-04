@@ -30,7 +30,7 @@ on:
 jobs:
   clang-macos:
     name: AppleClang (host)
-    if: github.repository == 'SlickAmogus/silent-hill-decomp'
+    if: github.repository == 'SlickAmogus/sh1pc'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -63,7 +63,7 @@ jobs:
 
   clang-ios:
     name: AppleClang (arm64-apple-ios)
-    if: github.repository == 'SlickAmogus/silent-hill-decomp'
+    if: github.repository == 'SlickAmogus/sh1pc'
     runs-on: macos-15
     # Informational for now: this cross-checks the decomp against the real
     # iPhoneOS SDK headers, which nothing has ever done. The host job above is
