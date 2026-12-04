@@ -24,7 +24,7 @@ concurrency:
 jobs:
   build:
     # Only on our fork — never on Vatuu upstream (which has no PC port branch).
-    if: github.repository == 'SlickAmogus/silent-hill-decomp'
+    if: github.repository == 'SlickAmogus/sh1pc'
     permissions:
       contents: write
     # 22.04 links against an older glibc than ubuntu-latest (24.04), so the binary
