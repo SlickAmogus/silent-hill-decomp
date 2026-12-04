@@ -81,7 +81,7 @@ param(
     [ValidateSet("", "zip", "loose")]
     [string]$Mode       = "",
     [string]$BetaBranch    = "beta",
-    [string]$SourceRepoUrl = "https://github.com/SlickAmogus/silent-hill-decomp",
+    [string]$SourceRepoUrl = "https://github.com/SlickAmogus/sh1pc",
     [string]$Notes         = "",
     [switch]$DryRun,
     [switch]$NoPause,

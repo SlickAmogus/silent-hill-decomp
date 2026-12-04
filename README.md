@@ -1,5 +1,5 @@
 # Silent Hill - Native PC Port
-## Latest release is [here](https://github.com/SlickAmogus/silent-hill-decomp/releases/tag/realtime) for singleplayer, or [here](https://github.com/SlickAmogus/silenthill-online/releases/tag/realtime) for online coop/living world
+## Latest release is [here](https://github.com/SlickAmogus/sh1pc/releases/tag/realtime) for singleplayer, or [here](https://github.com/SlickAmogus/silenthill-online/releases/tag/realtime) for online coop/living world
   **A native PC port built on the Silent Hill PSX decompilation.** What started as an experiment has become a fully playable port with a large feature set, built-in mod support, an active community, and fan translation/multilingual support. It uses PsyCross (a PsyQ SDK compatibility layer originally written for REDRIVER2) as its hardware abstraction layer, which we [now maintain our own fork of](https://github.com/SlickAmogus/PsyCross).  Care has been taken to leave the original game code intact wherever possible and to work around it where needed, so game logic and feel still match the PSX original. Most if not all enhancements are optional, and always will be.
 
   The game runs as a real Windows/Linux executable compiled from decompiled C source. It is **not an emulator** and **not a static recompilation**: no part of the original binary is translated by a tool.  **NOTE: Linux and Mac support are a WIP. On Linux, it is recommended to use wine for the time being.**
@@ -18,7 +18,7 @@
 
 - **See the whole town.** Turn the fog/visibility slider in the launcher below 1.0 and the outdoor maps render all the way out instead of fading into fog. It needs PGXP, and the launcher offers to turn that on for you.
 - **High-poly character swaps.** Replace Harry or Cybil with a skinned glTF model: full skeletal animation, lip sync driven by the voice lines, blinking, shape keys, optional ragdoll deaths, and per-model tuning in an ini. Extra `HERO_*` models show up as playable characters in Play As.
-- **Realtime updates.** Every change is built automatically for Windows, Linux, macOS, iOS and Android as soon as it lands. Grab the newest build from the [Realtime builds](https://github.com/SlickAmogus/silent-hill-decomp/releases/tag/realtime) page, or, from the next release on, tick **Realtime updates** in the launcher's Build Settings to follow them and roll back to any of the last 30.
+- **Realtime updates.** Every change is built automatically for Windows, Linux, macOS, iOS and Android as soon as it lands. Grab the newest build from the [Realtime builds](https://github.com/SlickAmogus/sh1pc/releases/tag/realtime) page, or, from the next release on, tick **Realtime updates** in the launcher's Build Settings to follow them and roll back to any of the last 30.
 - **Native menus.** A new Controls screen and an in-game Achievements screen, with button prompts that match the controller you are using.
 - **Natural diagonal movement.** In the alternate cameras, Harry's legs now turn to follow the direction he is walking or running.
 - **Quick weapon switching.** Optional, including the mouse wheel.
@@ -49,7 +49,7 @@ Nightly builds: https://github.com/SlickAmogus/silent-hill-pc-nightly
 - Visual glitches or artifacts can appear on certain systems/hardware (try the `renderer=` config option: d3d11 / vulkan / warp).
 - Some minor visual bugs and cosmetic issues remain.
 
-Everything else that's known is tracked on the [issues page](https://github.com/SlickAmogus/silent-hill-decomp/issues).
+Everything else that's known is tracked on the [issues page](https://github.com/SlickAmogus/sh1pc/issues).
 
 <!-- Screenshots go here -->
 

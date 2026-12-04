@@ -2,7 +2,7 @@
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
   "name": "Silent Hill PC Port",
-  "repo": "SlickAmogus/silent-hill-decomp",
+  "repo": "SlickAmogus/sh1pc",
   "inputs": [
     {
       "id": "game",
